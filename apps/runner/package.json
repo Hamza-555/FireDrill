@@ -1,0 +1,7 @@
+{
+  "name": "@firedrill/runner",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": { "typecheck": "tsc --noEmit" }
+}

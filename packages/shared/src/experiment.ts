@@ -1,0 +1,124 @@
+import { z } from "zod";
+
+// ── Chaos actions (runner whitelist — keep in sync with apps/runner) ──
+export const ActionType = z.enum([
+  "latency",
+  "errors",
+  "kill-restart",
+  "cpu-stress",
+]);
+export type ActionType = z.infer<typeof ActionType>;
+
+export const ActionParams = z.object({
+  target_container: z.string().min(1),
+  duration_s: z.number().int().min(5).max(300),
+  // latency
+  latency_ms: z.number().int().min(10).max(10_000).optional(),
+  jitter_ms: z.number().int().min(0).max(5_000).optional(),
+  // errors
+  error_rate: z.number().min(0).max(1).optional(),
+  error_status_code: z.number().int().min(400).max(599).optional(),
+  // cpu-stress
+  cpu_load_pct: z.number().int().min(10).max(100).optional(),
+});
+export type ActionParams = z.infer<typeof ActionParams>;
+
+// What the plan stage says SHOULD happen in SigNoz when we inject this fault.
+export const ExpectedDetection = z.object({
+  should_alert: z.boolean(),
+  expected_alert_name: z.string().nullable(),
+  max_time_to_detect_s: z.number().int().min(10).max(900),
+  expected_signals: z.array(z.enum(["traces", "logs", "metrics"])).min(1),
+  rationale: z.string(),
+});
+export type ExpectedDetection = z.infer<typeof ExpectedDetection>;
+
+export const ExperimentStatus = z.enum([
+  "planned",
+  "running",
+  "observing",
+  "auditing",
+  "completed",
+  "failed",
+  "aborted",
+]);
+export type ExperimentStatus = z.infer<typeof ExperimentStatus>;
+
+// DB row: experiments
+export const Experiment = z.object({
+  id: z.string().uuid(),
+  org_id: z.string().uuid(),
+  service_id: z.string().uuid(),
+  hypothesis: z.string(),
+  action_type: ActionType,
+  params: ActionParams,
+  expected_detection: ExpectedDetection,
+  status: ExperimentStatus,
+  started_at: z.string().datetime({ offset: true }).nullable(),
+  ended_at: z.string().datetime({ offset: true }).nullable(),
+  created_at: z.string().datetime({ offset: true }),
+});
+export type Experiment = z.infer<typeof Experiment>;
+
+// ── Live timeline (experiment_events) ─────────────────────────────
+export const ExperimentEventType = z.enum([
+  "planned",
+  "injected",
+  "impact_observed",
+  "alert_fired",
+  "alert_missed",
+  "audit",
+  "remediation_proposed",
+  "approval",
+  "remediation_applied",
+  "completed",
+]);
+export type ExperimentEventType = z.infer<typeof ExperimentEventType>;
+
+export const ExperimentEvent = z.object({
+  id: z.string().uuid(),
+  experiment_id: z.string().uuid(),
+  type: ExperimentEventType,
+  actor: z.string(), // "agent" | "runner" | user email
+  body: z.record(z.unknown()),
+  created_at: z.string().datetime({ offset: true }),
+});
+export type ExperimentEvent = z.infer<typeof ExperimentEvent>;
+
+// ── LLM structured output: plan stage (02-plan) ───────────────────
+export const PlannedExperiment = z.object({
+  service_name: z.string(),
+  hypothesis: z.string(),
+  action_type: ActionType,
+  params: ActionParams,
+  expected_detection: ExpectedDetection,
+  blast_radius: z.string(), // plain-English: what else might be affected
+});
+export type PlannedExperiment = z.infer<typeof PlannedExperiment>;
+
+export const PlanOutput = z.object({
+  experiments: z.array(PlannedExperiment).min(1).max(5),
+  reasoning: z.string(),
+});
+export type PlanOutput = z.infer<typeof PlanOutput>;
+
+// ── Facts recorded by 04-observe (no LLM judgment — facts only) ───
+export const ObservationFacts = z.object({
+  experiment_id: z.string().uuid(),
+  window_start: z.string().datetime({ offset: true }),
+  window_end: z.string().datetime({ offset: true }),
+  impact: z.object({
+    error_rate_before: z.number(),
+    error_rate_during: z.number(),
+    p99_latency_ms_before: z.number(),
+    p99_latency_ms_during: z.number(),
+    error_log_count_during: z.number().int(),
+  }),
+  detection: z.object({
+    alert_fired: z.boolean(),
+    alert_name: z.string().nullable(),
+    time_to_detect_s: z.number().nullable(),
+    matched_expected_alert: z.boolean(),
+  }),
+});
+export type ObservationFacts = z.infer<typeof ObservationFacts>;
