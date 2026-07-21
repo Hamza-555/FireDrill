@@ -7,7 +7,8 @@
     "typecheck": "tsc --noEmit",
     "recon": "tsx scripts/run-recon.ts",
     "plan": "tsx scripts/run-plan.ts",
-    "execute": "tsx scripts/run-execute.ts"
+    "execute": "tsx scripts/run-execute.ts",
+    "observe": "tsx scripts/run-observe.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.0",

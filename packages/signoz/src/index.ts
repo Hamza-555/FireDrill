@@ -7,3 +7,9 @@ export {
   type MetricSeries,
 } from "./query-builder";
 export { queryServiceMap, type ServiceMapEdge } from "./topology";
+export {
+  listAlertRules,
+  listActiveAlerts,
+  type AlertRule,
+  type ActiveAlert,
+} from "./alerts";

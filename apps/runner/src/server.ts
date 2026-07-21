@@ -17,7 +17,7 @@ import { errorsNotImplemented } from "./actions/errors";
 
 initOtel("firedrill-runner");
 
-const PORT = Number(process.env.RUNNER_PORT ?? 8787);
+const PORT = Number(process.env.RUNNER_PORT ?? 4100);
 const SECRET = process.env.RUNNER_SHARED_SECRET;
 if (!SECRET) {
   console.error("RUNNER_SHARED_SECRET is not set — refusing to start.");
@@ -117,8 +117,10 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`chaos runner listening on :${PORT}`);
+// Bind IPv4 explicitly. Binding the default (IPv6 ::) leaves Node's fetch —
+// which resolves localhost to 127.0.0.1 first on Windows — unable to connect.
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`chaos runner listening on 0.0.0.0:${PORT}`);
 });
 
 // On shutdown, revert every still-active fault before exiting.

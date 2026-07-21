@@ -32,7 +32,9 @@ export async function runExecute(
     );
   }
 
-  const runnerUrl = process.env.RUNNER_URL ?? "http://localhost:8787";
+  // 127.0.0.1, not localhost — on Windows the latter resolves to IPv6 ::1 first
+  // and can miss an IPv4-bound runner.
+  const runnerUrl = process.env.RUNNER_URL ?? "http://127.0.0.1:4100";
   const secret = process.env.RUNNER_SHARED_SECRET;
   if (!secret) throw new Error("execute: RUNNER_SHARED_SECRET is not set");
 
