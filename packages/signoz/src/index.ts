@@ -10,6 +10,10 @@ export { queryServiceMap, type ServiceMapEdge } from "./topology";
 export {
   listAlertRules,
   listActiveAlerts,
+  ensureNotificationChannel,
+  createAlertRule,
+  deleteAlertRule,
   type AlertRule,
   type ActiveAlert,
+  type CreatedAlert,
 } from "./alerts";
