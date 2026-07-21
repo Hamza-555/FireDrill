@@ -1,0 +1,37 @@
+// Supabase access for the agent service.
+//
+// The agent is the ONLY component that uses the service-role key (bypasses
+// RLS). The web app always goes through the anon key + user JWT. Never import
+// this module from apps/web.
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { ExperimentEventType } from "@firedrill/shared";
+
+let client: SupabaseClient | null = null;
+
+export function db(): SupabaseClient {
+  if (client) return client;
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    throw new Error("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not set");
+  }
+  client = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  return client;
+}
+
+// Append to the live timeline (experiment_events). Every pipeline stage calls
+// this as it works; the web app renders these rows via Supabase Realtime, so
+// an insert here IS the UI update.
+export async function logEvent(
+  experimentId: string,
+  type: ExperimentEventType,
+  body: Record<string, unknown>,
+  actor = "agent",
+): Promise<void> {
+  const { error } = await db()
+    .from("experiment_events")
+    .insert({ experiment_id: experimentId, type, actor, body });
+  if (error) throw new Error(`logEvent(${type}) failed: ${error.message}`);
+}

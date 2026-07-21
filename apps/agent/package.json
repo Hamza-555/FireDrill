@@ -2,6 +2,19 @@
   "name": "@firedrill/agent",
   "private": true,
   "type": "module",
-  "main": "src/index.ts",
-  "scripts": { "typecheck": "tsc --noEmit" }
+  "main": "src/server.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "recon": "tsx scripts/run-recon.ts"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.0",
+    "@firedrill/otel": "workspace:*",
+    "@firedrill/shared": "workspace:*",
+    "@firedrill/signoz": "workspace:*",
+    "@supabase/supabase-js": "^2.45.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
+  }
 }

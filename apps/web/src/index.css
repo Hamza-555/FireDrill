@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+/* Dark-first: this is an SRE console — it gets demoed on a projector and
+   lived in during incidents. */
+@theme {
+  --color-bg: oklch(0.16 0.01 260);
+  --color-surface: oklch(0.21 0.012 260);
+  --color-border: oklch(0.31 0.015 260);
+  --color-fg: oklch(0.95 0.005 260);
+  --color-muted: oklch(0.68 0.012 260);
+
+  /* Semantic status colors — reused by the timeline and scorecards so the
+     same idea always reads the same way. */
+  --color-ok: oklch(0.72 0.15 155);
+  --color-warn: oklch(0.79 0.15 80);
+  --color-danger: oklch(0.65 0.2 25);
+  --color-accent: oklch(0.7 0.17 45);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+  font-family:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}

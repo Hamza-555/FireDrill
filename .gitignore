@@ -4,3 +4,11 @@ dist/
 .env.local
 .turbo/
 *.log
+
+# Target system: cloned by demo-lite/setup.sh, not vendored.
+# Our customizations live in demo-lite/ and are copied in at setup time.
+demo/
+
+# Foundry generated output — regenerate with `foundryctl forge`.
+# casting.yaml and casting.yaml.lock ARE committed; pours/ is not.
+pours/

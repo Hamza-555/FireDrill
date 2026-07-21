@@ -1,0 +1,30 @@
+# FireDrill — override layer for the opentelemetry-demo compose stack.
+#
+# Copy to:  <demo>/compose.override.yaml
+# Docker Compose auto-loads `compose.override.yaml` next to `compose.yaml`, so
+# `docker compose up` picks this up with no extra -f flags and with relative
+# paths resolving correctly.
+#
+# Deliberately minimal. Earlier versions of this file excluded services and
+# rewrote depends_on; both caused worse failures than they solved (Envoy builds
+# one cluster per upstream and refuses to start on a missing address). The demo
+# is self-consistent — leave it alone and change only what we must.
+
+services:
+  otel-collector:
+    environment:
+      # SigNoz ingestion key that otelcol-config-extras.yml reads as
+      # ${env:SIGNOZ_INGESTION_KEY}. The demo lists collector env vars
+      # explicitly, so without this the variable never reaches the container
+      # and the exporter can't authenticate.
+      - SIGNOZ_INGESTION_KEY=${SIGNOZ_INGESTION_KEY:?set SIGNOZ_INGESTION_KEY in demo/.env}
+    # Pin the SigNoz ingest host to its IPv4 address. Docker Desktop on WSL2
+    # hands containers a NAT64-synthesized IPv6 (64:ff9b::/96) for external
+    # names, and the gRPC exporter prefers it, then fails with "network is
+    # unreachable" because the bridge has no IPv6 route — telemetry silently
+    # never leaves. Forcing an /etc/hosts entry keeps resolution on IPv4; TLS
+    # SNI/cert validation still uses the hostname, so nothing else changes.
+    # SIGNOZ_INGEST_HOST / SIGNOZ_INGEST_IP are written to demo/.env by
+    # demo-lite/setup.sh (resolved fresh each run, so no stale IP is committed).
+    extra_hosts:
+      - "${SIGNOZ_INGEST_HOST:?run demo-lite/setup.sh}:${SIGNOZ_INGEST_IP:?run demo-lite/setup.sh}"

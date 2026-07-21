@@ -2,6 +2,13 @@
   "name": "@firedrill/runner",
   "private": true,
   "type": "module",
-  "main": "src/index.ts",
-  "scripts": { "typecheck": "tsc --noEmit" }
+  "main": "src/server.ts",
+  "scripts": { "typecheck": "tsc --noEmit" },
+  "dependencies": {
+    "@firedrill/otel": "workspace:*",
+    "@firedrill/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
+  }
 }

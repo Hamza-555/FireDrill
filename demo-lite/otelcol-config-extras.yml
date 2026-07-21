@@ -1,0 +1,39 @@
+# FireDrill — OTel Collector extras layer for opentelemetry-demo.
+#
+# Copy to:  <demo>/src/otel-collector/otelcol-config-extras.yml
+# The demo mounts this path by default (OTEL_COLLECTOR_CONFIG_EXTRAS) and loads
+# it LAST, so it's the supported seam for adding our own backend without
+# forking upstream files.
+#
+# ⚠️ The collector MERGES config files but REPLACES arrays — it does not append.
+# Every exporter listed below therefore repeats the upstream defaults. Dropping
+# `span_metrics` from the traces pipeline would silently stop the RED metrics
+# (request rate / error rate / duration) that packages/signoz queries rely on,
+# with no error anywhere — so leave it in place.
+#
+# Upstream defaults when running WITHOUT compose.observability.yaml:
+#   traces:  [debug, span_metrics]
+#   metrics: [debug]
+#   logs:    [debug]
+
+exporters:
+  otlp/signoz:
+    # SigNoz Cloud, region in2. gRPC OTLP on 443.
+    endpoint: ingest.in2.signoz.cloud:443
+    tls:
+      insecure: false
+    headers:
+      signoz-ingestion-key: ${env:SIGNOZ_INGESTION_KEY}
+    retry_on_failure:
+      enabled: true
+
+service:
+  pipelines:
+    traces:
+      exporters: [debug, span_metrics, otlp/signoz]
+    metrics:
+      exporters: [debug, otlp/signoz]
+    logs:
+      exporters: [debug, otlp/signoz]
+    # `profiles` deliberately left on the upstream default — SigNoz does not
+    # ingest the profiles signal, so forwarding it would only burn quota.
