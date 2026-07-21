@@ -5,14 +5,18 @@
   "main": "src/server.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "recon": "tsx scripts/run-recon.ts"
+    "recon": "tsx scripts/run-recon.ts",
+    "plan": "tsx scripts/run-plan.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.0",
+    "@anthropic-ai/sdk": "^0.65.0",
     "@firedrill/otel": "workspace:*",
     "@firedrill/shared": "workspace:*",
     "@firedrill/signoz": "workspace:*",
-    "@supabase/supabase-js": "^2.45.0"
+    "@supabase/supabase-js": "^2.45.0",
+    "zod": "^3.23.8",
+    "zod-to-json-schema": "^3.23.5"
   },
   "devDependencies": {
     "@types/node": "^22.0.0"
