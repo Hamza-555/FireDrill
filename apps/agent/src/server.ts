@@ -5,6 +5,7 @@
 // web app, apply it (create the alert in SigNoz) and record the result. The
 // pipeline stages themselves (recon→audit) are driven on demand via the
 // scripts/ runners; this process is what makes approvals actionable.
+import "./lib/loadenv"; // must be first — populates env before otel/db evaluate
 import { initOtel } from "@firedrill/otel";
 import { db, logEvent } from "./lib/db";
 import { applyRemediation } from "./pipeline/06-remediate";
@@ -53,6 +54,27 @@ async function onApproved(remediationId: string): Promise<void> {
   }
 }
 
+// Catch-up: apply any remediation approved while this process was down. The
+// approval only arrives as a live Realtime UPDATE, so without this a fix
+// approved while the agent was offline would sit in 'approved' forever. Runs
+// once at boot; the inFlight guard keeps it from racing a live event for the
+// same row.
+async function reconcileApproved(): Promise<void> {
+  const { data, error } = await supabase
+    .from("remediations")
+    .select("id")
+    .eq("approval_state", "approved");
+  if (error) {
+    console.error("reconcileApproved: query failed:", error.message);
+    return;
+  }
+  if (!data?.length) return;
+  console.log(
+    `reconciling ${data.length} remediation(s) approved while the agent was down…`,
+  );
+  for (const r of data) await onApproved(r.id);
+}
+
 const channel = supabase
   .channel("firedrill-approvals")
   .on(
@@ -68,6 +90,7 @@ const channel = supabase
   });
 
 console.log("FireDrill agent running — watching for remediation approvals.");
+void reconcileApproved();
 
 async function shutdown() {
   await supabase.removeChannel(channel);

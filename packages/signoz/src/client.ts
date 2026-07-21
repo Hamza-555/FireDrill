@@ -15,7 +15,9 @@ export class SigNozError extends Error {
   }
 }
 
-function baseUrl(): string {
+// Absolute, scheme-normalized SigNoz origin. Shared by the API client and the
+// UI-link builder (dashboards.ts) — the API and web UI share one origin.
+export function signozBaseUrl(): string {
   const raw = process.env.SIGNOZ_URL?.trim();
   if (!raw) throw new Error("SIGNOZ_URL is not set");
   // Tolerate a bare host ("tenant.in2.signoz.cloud"): fetch() needs an
@@ -34,7 +36,7 @@ export async function signozFetch<T>(
   path: string,
   init: { method?: string; body?: unknown } = {},
 ): Promise<T> {
-  const res = await fetch(`${baseUrl()}${path}`, {
+  const res = await fetch(`${signozBaseUrl()}${path}`, {
     method: init.method ?? "GET",
     headers: {
       "Content-Type": "application/json",
@@ -51,5 +53,8 @@ export async function signozFetch<T>(
       text,
     );
   }
-  return (await res.json()) as T;
+  // Some write endpoints (notably DELETE) return 200/204 with an empty body;
+  // res.json() would throw "Unexpected end of JSON input". Parse defensively.
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }

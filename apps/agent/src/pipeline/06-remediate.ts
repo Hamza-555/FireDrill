@@ -16,9 +16,10 @@ import {
   RemediateOutput,
   RemediationPayload,
   CreateAlertPayload,
+  CreateDashboardPayload,
   type RemediateOutput as RemediateOutputT,
 } from "@firedrill/shared";
-import { createAlertRule } from "@firedrill/signoz";
+import { createAlertRule, createDashboard } from "@firedrill/signoz";
 import type { LLMUsage } from "@firedrill/otel";
 import { db, logEvent, persistSpend } from "../lib/db";
 import { structuredLLM } from "../lib/anthropic";
@@ -74,7 +75,7 @@ export async function runRemediate(
     toolDescription: "Submit the fixes to propose for these findings.",
     system: systemPrompt(serviceName),
     user: buildUserPrompt(serviceName, findings as FindingRow[]),
-    maxTokens: 3072,
+    maxTokens: 2048,
     experimentId,
   });
 
@@ -154,12 +155,19 @@ export async function applyRemediation(
         result = { signoz_rule_id: created.id, alert_name: created.name };
         break;
       }
+      case "create_dashboard": {
+        const created = await createDashboard(payload as CreateDashboardPayload);
+        result = {
+          signoz_dashboard_id: created.id,
+          dashboard_title: created.title,
+          url: created.url,
+        };
+        break;
+      }
       case "config_suggestion":
         // Advisory only — nothing to execute in SigNoz.
         result = { applied: "advisory", note: payload.title };
         break;
-      case "create_dashboard":
-        throw new Error("create_dashboard is not implemented yet");
       default:
         throw new Error(`unknown remediation action`);
     }
@@ -230,9 +238,18 @@ these supported metrics: "p99_latency_ms" (traces) or "error_log_count" (logs).
 Choose a threshold that would have caught the fault we just saw but won't fire
 in normal operation. Set service_name to "${serviceName}".
 
+Use create_dashboard when the gap is one of *visibility* — the signals existed
+but no one was watching them — to stand up a focused board for this service.
+Each panel is { title, signal: "traces"|"logs"|"metrics", metric }. For traces
+use a metric token like "p99_latency_ms" or "error_count"; for logs use
+"error_log_count"; for metrics use a real metric name (e.g. "system.cpu.time").
+Set service_name to "${serviceName}". 2–4 panels; pair it with the alert.
+
 Use config_suggestion for resilience gaps you can't fix by adding monitoring
-(e.g. "add a timeout + retry to this dependency"). Do not propose
-create_dashboard yet. Keep it to a few high-value fixes.`;
+(e.g. "add a timeout + retry to this dependency").
+
+Be terse: propose AT MOST 2 fixes total and keep each rationale to one short
+sentence. No preamble.`;
 }
 
 function buildUserPrompt(serviceName: string, findings: FindingRow[]): string {

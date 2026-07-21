@@ -11,6 +11,7 @@
     "observe": "tsx scripts/run-observe.ts",
     "audit": "tsx scripts/run-audit.ts",
     "remediate": "tsx scripts/run-remediate.ts",
+    "report": "tsx scripts/run-report.ts",
     "start": "tsx src/server.ts",
     "dev": "tsx watch src/server.ts"
   },

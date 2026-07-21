@@ -82,7 +82,70 @@ export async function structuredLLM<T>(
     );
   }
 
-  // Throws on mismatch — better a loud failure here than a malformed row.
-  const value = args.schema.parse(toolUse.input);
-  return { value, usage };
+  // Zod-parse the tool input, recovering from a known tool-use quirk first (see
+  // coerceToSchema). On genuine mismatch, surface stop_reason + a snippet of
+  // what the model actually sent — a "received string" for an array field with
+  // stop_reason=max_tokens means the tool JSON was truncated (raise max_tokens).
+  const parsed = coerceToSchema(args.schema, toolUse.input);
+  if (!parsed.success) {
+    const snippet = JSON.stringify(toolUse.input).slice(0, 400);
+    throw new Error(
+      `${args.stage}: tool output failed validation (stop_reason=${result.stop_reason}, ` +
+        `out_tokens=${usage.tokens_out}). ${parsed.error.issues
+          .map((i) => `${i.path.join(".")}: ${i.message}`)
+          .join("; ")}. Raw input: ${snippet}`,
+    );
+  }
+  return { value: parsed.data, usage };
+}
+
+// Models sometimes JSON-stringify structured tool output instead of emitting it
+// natively — e.g. returning {"findings": "{\"findings\":[…],\"summary\":…}"}
+// where the whole object got serialized into one string field. Try the input as
+// given; if that fails, try any string field parsed as JSON, then try parsing
+// every string-that-looks-like-JSON field in place. Purely a recovery layer —
+// well-formed output takes the fast path and never touches this.
+function coerceToSchema<T>(
+  schema: z.ZodType<T>,
+  input: unknown,
+): ReturnType<z.ZodType<T>["safeParse"]> {
+  const direct = schema.safeParse(input);
+  if (direct.success) return direct;
+
+  if (input && typeof input === "object") {
+    const looksJson = (v: unknown): v is string =>
+      typeof v === "string" && /^\s*[[{]/.test(v);
+
+    // Case 1: one field holds the entire object as a JSON string.
+    for (const v of Object.values(input as Record<string, unknown>)) {
+      if (looksJson(v)) {
+        try {
+          const attempt = schema.safeParse(JSON.parse(v));
+          if (attempt.success) return attempt;
+        } catch {
+          /* not valid JSON — fall through */
+        }
+      }
+    }
+
+    // Case 2: individual fields were stringified in place.
+    const fixed: Record<string, unknown> = { ...(input as Record<string, unknown>) };
+    let changed = false;
+    for (const [k, v] of Object.entries(fixed)) {
+      if (looksJson(v)) {
+        try {
+          fixed[k] = JSON.parse(v as string);
+          changed = true;
+        } catch {
+          /* leave as-is */
+        }
+      }
+    }
+    if (changed) {
+      const attempt = schema.safeParse(fixed);
+      if (attempt.success) return attempt;
+    }
+  }
+
+  return direct; // original failure (best error messages)
 }

@@ -12,3 +12,6 @@ demo/
 # Foundry generated output — regenerate with `foundryctl forge`.
 # casting.yaml and casting.yaml.lock ARE committed; pours/ is not.
 pours/
+
+# Local planning / roadmap scratch — not part of the shipped repo.
+project.md

@@ -10,7 +10,13 @@
 // Persistence: one `experiments` row per planned experiment (status=planned)
 // and one `planned` event on the timeline so the web app shows the plan
 // arriving live over Realtime.
-import { PlanOutput, type PlanOutput as PlanOutputT } from "@firedrill/shared";
+import {
+  PlanOutput,
+  type PlanOutput as PlanOutputT,
+  EXPERIMENT_LIBRARY,
+  capabilityMap,
+  isSupported,
+} from "@firedrill/shared";
 import { queryTraceStats, type TraceStats } from "@firedrill/signoz";
 import type { LLMUsage } from "@firedrill/otel";
 import { db, logEvent, persistSpend } from "../lib/db";
@@ -63,6 +69,14 @@ export async function runPlan(
     endMs,
   });
 
+  // The capability map: which discovered services can take which fault. This
+  // is the Experiment Library intersected with reality — the planner may only
+  // choose from it, and we enforce that deterministically after the call.
+  const discovered = (services as ServiceRow[]).map(
+    (s) => s.signoz_service_name,
+  );
+  const capabilities = capabilityMap(discovered);
+
   const { value: plan, usage } = await structuredLLM({
     stage: "02-plan",
     schema: PlanOutput,
@@ -70,8 +84,13 @@ export async function runPlan(
     toolDescription:
       "Submit the chaos experiments to run against the target system.",
     system: SYSTEM_PROMPT,
-    user: buildUserPrompt(services as ServiceRow[], edges as EdgeRow[], stats),
-    maxTokens: 4096,
+    user: buildUserPrompt(
+      services as ServiceRow[],
+      edges as EdgeRow[],
+      stats,
+      capabilities,
+    ),
+    maxTokens: 2560,
   });
 
   // Plan designs many experiments in one call — an org-level cost, not tied to
@@ -90,6 +109,16 @@ export async function runPlan(
     if (!service) {
       console.warn(
         `plan: model targeted unknown service "${exp.service_name}" — skipping`,
+      );
+      continue;
+    }
+
+    // Enforce the Experiment Library: even though the prompt lists only valid
+    // faults, a hallucinated (service, action) pair is dropped rather than
+    // dispatched to the runner, which would reject it anyway.
+    if (!isSupported(exp.action_type, exp.service_name, discovered)) {
+      console.warn(
+        `plan: "${exp.action_type}" not supported on "${exp.service_name}" — skipping`,
       );
       continue;
     }
@@ -126,30 +155,57 @@ export async function runPlan(
 const SYSTEM_PROMPT = `You are FireDrill, a chaos engineer that red-teams a
 distributed system to find resilience gaps AND gaps in its observability.
 
-You design fault-injection experiments. Rules you must follow:
+You SELECT experiments from a fixed library of vetted fault types — you do not
+invent new ones. Rules you must follow:
 
-- Only these four action types exist (the runner rejects anything else):
-  - "latency": inject added response latency (params: latency_ms, optional jitter_ms)
-  - "errors": force a fraction of responses to fail (params: error_rate 0..1, optional error_status_code)
-  - "kill-restart": kill the container and let it restart (no extra params)
-  - "cpu-stress": pin CPU (params: cpu_load_pct 10..100)
-- Every experiment needs target_container (set it to the exact service name you
-  are targeting) and duration_s between 5 and 300.
+- Choose only (service, fault) pairs listed under "Available experiments" in the
+  user message. That list is the ground truth of what can actually be run here;
+  anything not listed will be rejected. Never target a service for a fault it is
+  not listed under.
+- Set target_container to the exact service name, and duration_s between 5 and
+  300. Tune each fault's parameters within its stated limits.
 - For EACH experiment, state expected_detection: should an alert fire, which
   alert name would you expect, the max acceptable time-to-detect in seconds,
   and which signals (traces/logs/metrics) should reveal the fault. This is a
   hypothesis about the monitoring, and it is the most important field — we are
-  auditing whether the system would actually notice this failure.
+  auditing whether the system would actually notice this failure. Use the
+  library entry's expected signals and alert as your starting point.
 - Prefer experiments that stress dependency edges and entry points, where a
   fault has the widest blast radius.
-- Design 1 to 5 experiments. Favor a small, high-signal set over volume.
+- Design EXACTLY 2 experiments (add a 3rd only if a distinct, high-value blind
+  spot clearly demands it). Favor a small, high-signal set over volume.
 
-Be concrete and safe: short durations, realistic fault sizes.`;
+Be concrete and safe: short durations, realistic fault sizes. Be terse: keep
+each hypothesis to ONE sentence, expected_detection.rationale to one short
+sentence, and the top-level reasoning to a single sentence. No preamble.`;
+
+function buildLibrarySection(
+  capabilities: Record<string, string[]>,
+): string {
+  // Present each fault type as a menu line with its runnable targets. Faults
+  // with no live target (nothing discovered supports them) are omitted so the
+  // planner never sees an unusable option.
+  const blocks = EXPERIMENT_LIBRARY.map((t) => {
+    const targets = capabilities[t.action_type] ?? [];
+    if (!targets.length) return null;
+    return [
+      `### ${t.action_type} — ${t.title}`,
+      t.description,
+      `- runnable targets: ${targets.join(", ")}`,
+      `- default params: ${JSON.stringify(t.default_params)}`,
+      `- expected signals: ${t.expected_signals.join("/")}`,
+      `- good alert: ${t.expected_alert}`,
+    ].join("\n");
+  }).filter(Boolean);
+
+  return blocks.join("\n\n");
+}
 
 function buildUserPrompt(
   services: ServiceRow[],
   edges: EdgeRow[],
   stats: TraceStats[],
+  capabilities: Record<string, string[]>,
 ): string {
   const inbound = new Set(edges.map((e) => e.to_service));
   const statByName = new Map(stats.map((s) => [s.service, s]));
@@ -171,11 +227,14 @@ function buildUserPrompt(
 
   return `Target system topology (discovered from traces).
 
-Services (target_container must be one of these names):
+Services:
 ${serviceLines}
 
 Dependencies (caller -> callee):
 ${edgeLines}
+
+Available experiments (choose only from these (service, fault) pairs):
+${buildLibrarySection(capabilities)}
 
 Design chaos experiments against this system.`;
 }

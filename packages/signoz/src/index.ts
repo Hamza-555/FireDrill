@@ -1,4 +1,4 @@
-export { signozFetch, SigNozError } from "./client";
+export { signozFetch, signozBaseUrl, SigNozError } from "./client";
 export {
   queryTraceStats,
   queryErrorLogCount,
@@ -17,3 +17,8 @@ export {
   type ActiveAlert,
   type CreatedAlert,
 } from "./alerts";
+export {
+  createDashboard,
+  deleteDashboard,
+  type CreatedDashboard,
+} from "./dashboards";

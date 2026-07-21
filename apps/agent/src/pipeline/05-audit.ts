@@ -75,7 +75,7 @@ export async function runAudit(experimentId: string): Promise<AuditResult> {
       "Submit the findings from auditing this chaos experiment's results.",
     system: SYSTEM_PROMPT,
     user: buildUserPrompt(exp, facts),
-    maxTokens: 3072,
+    maxTokens: 2048,
     experimentId,
   });
 
@@ -145,7 +145,9 @@ whether an alert fired, time-to-detect). Be precise and cite the actual values.
 If the fault caused clear impact but no alert fired, that is at least a HIGH
 observability_gap — it is the core thing we look for. If the system shrugged off
 the fault and monitoring caught it, say so and produce few or no findings.
-Prefer a small number of sharp findings over many weak ones.`;
+
+Be terse: produce AT MOST 2 findings, keep each title under ~8 words and each
+explanation to 1-2 sentences. Prefer a few sharp findings over many weak ones.`;
 
 function buildUserPrompt(exp: ExperimentRow, facts: Facts): string {
   const i = facts.impact as Record<string, any>;

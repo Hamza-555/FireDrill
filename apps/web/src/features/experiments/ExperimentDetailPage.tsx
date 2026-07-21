@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Page } from "@/app/page";
 import { supabase } from "@/lib/supabase";
 import { StatusBadge, EVENT_META, summarizeEvent } from "./timeline";
+import { RemediationsPanel } from "./remediations";
 
 /**
  * THE DEMO CENTERPIECE.
@@ -98,6 +99,8 @@ export function ExperimentDetailPage() {
           })}
         </ol>
       )}
+
+      <RemediationsPanel experimentId={id} />
     </Page>
   );
 }
