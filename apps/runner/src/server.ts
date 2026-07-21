@@ -12,8 +12,8 @@ import { initOtel } from "@firedrill/otel";
 import { RunnerRequest, ActionParams } from "@firedrill/shared";
 import { killRestart } from "./actions/kill-restart";
 import { cpuStress } from "./actions/cpu-stress";
-import { latencyNotImplemented } from "./actions/latency";
-import { errorsNotImplemented } from "./actions/errors";
+import { latency } from "./actions/latency";
+import { errors } from "./actions/errors";
 
 initOtel("firedrill-runner");
 
@@ -75,11 +75,13 @@ const server = createServer(async (req, res) => {
           params.cpu_load_pct ?? 90,
         );
         break;
-      case "latency":
-        latencyNotImplemented();
-      // falls through — never reached (throws)
       case "errors":
-        errorsNotImplemented();
+        // flagd edit is synchronous; wrap so the dispatch stays uniform.
+        result = errors(params.target_container, params.error_rate ?? 0.5);
+        break;
+      case "latency":
+        result = latency(params.target_container, params.latency_ms ?? 5000);
+        break;
       default:
         return json(400, {
           ok: false,
@@ -87,9 +89,9 @@ const server = createServer(async (req, res) => {
         });
     }
 
-    // Schedule the auto-revert (cpu-stress); kill-restart has none.
+    // Schedule the auto-revert (cpu-stress, flagd); kill-restart has none.
     if (result.revert) {
-      const key = `${request.experiment_id}:${result.container.id}`;
+      const key = `${request.experiment_id}:${result.target}`;
       const revert = result.revert;
       activeReverts.set(key, revert);
       setTimeout(
@@ -106,7 +108,7 @@ const server = createServer(async (req, res) => {
     return json(200, {
       ok: true,
       action_type: request.action_type,
-      target_container: result.container.name,
+      target_container: result.target,
       started_at: startedAt,
       detail: result.detail,
     });

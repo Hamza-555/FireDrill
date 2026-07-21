@@ -5,14 +5,8 @@
 // explicitly too so recovery is deterministic and doesn't depend on the policy.
 // Observable impact: in-flight requests fail and the service is briefly absent
 // from traces — a clean "did anything alert?" test.
-import { resolveDemoContainer, type DemoContainer } from "../lib/docker";
-
-export interface ActionResult {
-  container: DemoContainer;
-  detail: string;
-  // No-op for kill-restart: recovery is the restart itself, nothing to undo.
-  revert?: () => Promise<void>;
-}
+import { resolveDemoContainer } from "../lib/docker";
+import type { ActionResult } from "./types";
 
 export async function killRestart(target: string): Promise<ActionResult> {
   const container = await resolveDemoContainer(target);
@@ -21,8 +15,9 @@ export async function killRestart(target: string): Promise<ActionResult> {
   await container.handle.kill({ signal: "SIGKILL" }).catch(() => {});
   await container.handle.start().catch(() => {});
 
+  // No revert: recovery is the restart itself, nothing to undo.
   return {
-    container,
+    target: container.name,
     detail: `SIGKILL ${container.name}, then restarted`,
   };
 }
