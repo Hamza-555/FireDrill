@@ -13,7 +13,7 @@
 import { PlanOutput, type PlanOutput as PlanOutputT } from "@firedrill/shared";
 import { queryTraceStats, type TraceStats } from "@firedrill/signoz";
 import type { LLMUsage } from "@firedrill/otel";
-import { db, logEvent } from "../lib/db";
+import { db, logEvent, persistSpend } from "../lib/db";
 import { structuredLLM } from "../lib/anthropic";
 
 interface ServiceRow {
@@ -73,6 +73,10 @@ export async function runPlan(
     user: buildUserPrompt(services as ServiceRow[], edges as EdgeRow[], stats),
     maxTokens: 4096,
   });
+
+  // Plan designs many experiments in one call — an org-level cost, not tied to
+  // a single experiment.
+  await persistSpend(orgId, "02-plan", usage, null);
 
   // Map planned experiments (keyed by service name) onto real service rows and
   // persist. A hallucinated service name is dropped loudly rather than written.

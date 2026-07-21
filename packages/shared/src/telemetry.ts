@@ -1,9 +1,13 @@
 import { z } from "zod";
 
-// DB row: ai_spend — rolled up from gen_ai.* spans per experiment
+// DB row: ai_spend — rolled up from gen_ai.* spans per agent LLM call.
+// org_id is carried explicitly so spend is RLS-scoped even when the call isn't
+// tied to an experiment (experiment_id null, e.g. report generation).
 export const AiSpend = z.object({
   id: z.string().uuid(),
+  org_id: z.string().uuid(),
   experiment_id: z.string().uuid().nullable(),
+  stage: z.string(),
   tokens_in: z.number().int().min(0),
   tokens_out: z.number().int().min(0),
   cost_usd: z.number().min(0),

@@ -5,6 +5,7 @@
 // this module from apps/web.
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { ExperimentEventType } from "@firedrill/shared";
+import type { LLMUsage } from "@firedrill/otel";
 
 let client: SupabaseClient | null = null;
 
@@ -34,4 +35,25 @@ export async function logEvent(
     .from("experiment_events")
     .insert({ experiment_id: experimentId, type, actor, body });
   if (error) throw new Error(`logEvent(${type}) failed: ${error.message}`);
+}
+
+// Record the cost of one LLM call. Every stage that calls structuredLLM passes
+// the returned usage here, so ai_spend is the ledger behind the spend dashboard
+// and the budget alert. experimentId is null for org-level calls (e.g. report).
+export async function persistSpend(
+  orgId: string,
+  stage: string,
+  usage: LLMUsage,
+  experimentId: string | null = null,
+): Promise<void> {
+  const { error } = await db().from("ai_spend").insert({
+    org_id: orgId,
+    experiment_id: experimentId,
+    stage,
+    tokens_in: usage.tokens_in,
+    tokens_out: usage.tokens_out,
+    cost_usd: usage.cost_usd,
+  });
+  // Cost accounting must never break the pipeline — log and move on.
+  if (error) console.error(`persistSpend(${stage}) failed: ${error.message}`);
 }
