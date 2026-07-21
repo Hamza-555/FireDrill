@@ -9,7 +9,10 @@
     "plan": "tsx scripts/run-plan.ts",
     "execute": "tsx scripts/run-execute.ts",
     "observe": "tsx scripts/run-observe.ts",
-    "audit": "tsx scripts/run-audit.ts"
+    "audit": "tsx scripts/run-audit.ts",
+    "remediate": "tsx scripts/run-remediate.ts",
+    "start": "tsx src/server.ts",
+    "dev": "tsx watch src/server.ts"
   },
   "dependencies": {
     "dotenv": "^16.4.0",

@@ -1,2 +1,246 @@
-// Propose fixes: create_alert / create_dashboard / config_suggestion.
-// approval_state=pending -> human approves in web -> execute via signoz write APIs.
+// Stage 06 — REMEDIATE: propose fixes, and (on approval) apply them.
+//
+// Two halves:
+//   runRemediate()     — LLM proposes fixes for the findings (create_alert etc.),
+//                        persisted as remediations with approval_state=pending.
+//                        This ONLY proposes; nothing touches SigNoz yet.
+//   applyRemediation() — deterministic. Runs after a human approves in the web
+//                        app (the agent server watches for it over Realtime),
+//                        executing the fix via the SigNoz write APIs and
+//                        recording the result. This is the "agent fixed your
+//                        observability" payoff.
+//
+// The human-in-the-loop gate is deliberate: the agent never writes to SigNoz
+// without an explicit approval.
+import {
+  RemediateOutput,
+  RemediationPayload,
+  CreateAlertPayload,
+  type RemediateOutput as RemediateOutputT,
+} from "@firedrill/shared";
+import { createAlertRule } from "@firedrill/signoz";
+import type { LLMUsage } from "@firedrill/otel";
+import { db, logEvent, persistSpend } from "../lib/db";
+import { structuredLLM } from "../lib/anthropic";
+
+interface FindingRow {
+  id: string;
+  kind: string;
+  severity: string;
+  title: string;
+  explanation_md: string;
+}
+
+interface ExperimentRow {
+  org_id: string;
+  service: { signoz_service_name: string } | null;
+}
+
+export interface RemediateResult {
+  remediations: RemediateOutputT;
+  remediationIds: string[];
+  usage: LLMUsage;
+}
+
+// ── Propose (LLM) ─────────────────────────────────────────────────
+export async function runRemediate(
+  experimentId: string,
+): Promise<RemediateResult> {
+  const supabase = db();
+
+  const { data: exp, error: expErr } = await supabase
+    .from("experiments")
+    .select("org_id, service:services(signoz_service_name)")
+    .eq("id", experimentId)
+    .single<ExperimentRow>();
+  if (expErr) throw new Error(`remediate: load experiment failed: ${expErr.message}`);
+
+  const { data: findings, error: fErr } = await supabase
+    .from("findings")
+    .select("id, kind, severity, title, explanation_md")
+    .eq("experiment_id", experimentId)
+    .order("severity");
+  if (fErr) throw new Error(`remediate: load findings failed: ${fErr.message}`);
+  if (!findings?.length) {
+    throw new Error("remediate: no findings — run audit first");
+  }
+
+  const serviceName = exp.service?.signoz_service_name ?? "unknown";
+
+  const { value: remediations, usage } = await structuredLLM({
+    stage: "06-remediate",
+    schema: RemediateOutput,
+    toolName: "submit_remediations",
+    toolDescription: "Submit the fixes to propose for these findings.",
+    system: systemPrompt(serviceName),
+    user: buildUserPrompt(serviceName, findings as FindingRow[]),
+    maxTokens: 3072,
+    experimentId,
+  });
+
+  await persistSpend(exp.org_id, "06-remediate", usage, experimentId);
+
+  // Attach each proposal to the finding it best addresses: the highest-severity
+  // observability gap if there is one, else the first finding.
+  const primary = pickPrimaryFinding(findings as FindingRow[]);
+  const remediationIds: string[] = [];
+  for (const r of remediations.remediations) {
+    const { data: inserted, error: insErr } = await supabase
+      .from("remediations")
+      .insert({
+        finding_id: primary.id,
+        action_type: r.action_type,
+        payload: r.payload,
+        approval_state: "pending",
+      })
+      .select("id")
+      .single();
+    if (insErr) throw new Error(`remediate: insert failed: ${insErr.message}`);
+    remediationIds.push(inserted.id);
+
+    await logEvent(experimentId, "remediation_proposed", {
+      remediation_id: inserted.id,
+      action_type: r.action_type,
+      summary: summarizePayload(r.payload),
+      rationale: r.rationale,
+    });
+  }
+
+  return { remediations, remediationIds, usage };
+}
+
+// ── Apply (deterministic, post-approval) ──────────────────────────
+interface RemediationRow {
+  id: string;
+  action_type: string;
+  payload: Record<string, unknown>;
+  approval_state: string;
+  finding: {
+    experiment_id: string;
+    experiment: { org_id: string } | null;
+  } | null;
+}
+
+export async function applyRemediation(
+  remediationId: string,
+): Promise<{ ok: boolean; result: Record<string, unknown> }> {
+  const supabase = db();
+
+  const { data: rem, error } = await supabase
+    .from("remediations")
+    .select(
+      "id, action_type, payload, approval_state, finding:findings(experiment_id, experiment:experiments(org_id))",
+    )
+    .eq("id", remediationId)
+    .single<RemediationRow>();
+  if (error) throw new Error(`apply: load remediation failed: ${error.message}`);
+
+  // Only ever act on an approved remediation — the human gate.
+  if (rem.approval_state !== "approved") {
+    throw new Error(
+      `apply: remediation ${remediationId} is "${rem.approval_state}", expected "approved"`,
+    );
+  }
+
+  const experimentId = rem.finding?.experiment_id ?? null;
+
+  try {
+    const payload = RemediationPayload.parse(rem.payload);
+    let result: Record<string, unknown>;
+
+    switch (payload.action) {
+      case "create_alert": {
+        const created = await createAlertRule(payload as CreateAlertPayload);
+        result = { signoz_rule_id: created.id, alert_name: created.name };
+        break;
+      }
+      case "config_suggestion":
+        // Advisory only — nothing to execute in SigNoz.
+        result = { applied: "advisory", note: payload.title };
+        break;
+      case "create_dashboard":
+        throw new Error("create_dashboard is not implemented yet");
+      default:
+        throw new Error(`unknown remediation action`);
+    }
+
+    await supabase
+      .from("remediations")
+      .update({
+        approval_state: "applied",
+        applied_at: new Date().toISOString(),
+        result,
+      })
+      .eq("id", remediationId);
+
+    if (experimentId) {
+      await logEvent(experimentId, "remediation_applied", {
+        remediation_id: remediationId,
+        action_type: rem.action_type,
+        result,
+      });
+    }
+    return { ok: true, result };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const result = { error: message };
+    await supabase
+      .from("remediations")
+      .update({ approval_state: "failed", result })
+      .eq("id", remediationId);
+    if (experimentId) {
+      await logEvent(experimentId, "remediation_applied", {
+        remediation_id: remediationId,
+        ok: false,
+        error: message,
+      });
+    }
+    return { ok: false, result };
+  }
+}
+
+function pickPrimaryFinding(findings: FindingRow[]): FindingRow {
+  const order = { critical: 0, high: 1, medium: 2, low: 3 } as Record<string, number>;
+  const obs = findings
+    .filter((f) => f.kind === "observability_gap")
+    .sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
+  return obs[0] ?? findings[0];
+}
+
+function summarizePayload(payload: unknown): string {
+  const p = payload as Record<string, any>;
+  switch (p.action) {
+    case "create_alert":
+      return `${p.alert_name}: ${p.metric} ${p.operator} ${p.threshold} on ${p.service_name}`;
+    case "create_dashboard":
+      return `dashboard "${p.dashboard_title}" for ${p.service_name}`;
+    case "config_suggestion":
+      return p.title ?? "config suggestion";
+    default:
+      return "remediation";
+  }
+}
+
+function systemPrompt(serviceName: string): string {
+  return `You are FireDrill's remediation planner. For each finding — especially
+observability gaps where no alert fired — propose a concrete fix.
+
+Prefer create_alert for observability gaps. The alert payload must use one of
+these supported metrics: "p99_latency_ms" (traces) or "error_log_count" (logs).
+Choose a threshold that would have caught the fault we just saw but won't fire
+in normal operation. Set service_name to "${serviceName}".
+
+Use config_suggestion for resilience gaps you can't fix by adding monitoring
+(e.g. "add a timeout + retry to this dependency"). Do not propose
+create_dashboard yet. Keep it to a few high-value fixes.`;
+}
+
+function buildUserPrompt(serviceName: string, findings: FindingRow[]): string {
+  const lines = findings
+    .map(
+      (f, i) =>
+        `[${i + 1}] (${f.severity}) ${f.kind} — ${f.title}\n    ${f.explanation_md.split("\n")[0]}`,
+    )
+    .join("\n");
+  return `Service under test: ${serviceName}\n\nFindings:\n${lines}\n\nPropose fixes.`;
+}
