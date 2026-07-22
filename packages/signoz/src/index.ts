@@ -22,3 +22,9 @@ export {
   deleteDashboard,
   type CreatedDashboard,
 } from "./dashboards";
+export {
+  listSignozMcpTools,
+  listServicesViaMcp,
+  callSignozTool,
+  closeMcp,
+} from "./mcp-client";

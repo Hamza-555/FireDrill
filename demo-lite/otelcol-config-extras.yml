@@ -18,12 +18,15 @@
 
 exporters:
   otlp/signoz:
-    # SigNoz Cloud, region in2. gRPC OTLP on 443.
-    endpoint: ingest.in2.signoz.cloud:443
+    # Self-hosted SigNoz (Foundry) — the hackathon target. The SigNoz OTel
+    # collector runs on the host (gRPC OTLP :4317); from the demo network we
+    # reach it via host.docker.internal. No TLS, no ingestion key locally.
+    # Override SIGNOZ_OTLP_ENDPOINT for a different setup (e.g. a shared docker
+    # network, or SigNoz Cloud: ingest.<region>.signoz.cloud:443 with tls +
+    # a signoz-ingestion-key header).
+    endpoint: ${env:SIGNOZ_OTLP_ENDPOINT:-host.docker.internal:4317}
     tls:
-      insecure: false
-    headers:
-      signoz-ingestion-key: ${env:SIGNOZ_INGESTION_KEY}
+      insecure: true
     retry_on_failure:
       enabled: true
 

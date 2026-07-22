@@ -13,18 +13,12 @@
 services:
   otel-collector:
     environment:
-      # SigNoz ingestion key that otelcol-config-extras.yml reads as
-      # ${env:SIGNOZ_INGESTION_KEY}. The demo lists collector env vars
-      # explicitly, so without this the variable never reaches the container
-      # and the exporter can't authenticate.
-      - SIGNOZ_INGESTION_KEY=${SIGNOZ_INGESTION_KEY:?set SIGNOZ_INGESTION_KEY in demo/.env}
-    # Pin the SigNoz ingest host to its IPv4 address. Docker Desktop on WSL2
-    # hands containers a NAT64-synthesized IPv6 (64:ff9b::/96) for external
-    # names, and the gRPC exporter prefers it, then fails with "network is
-    # unreachable" because the bridge has no IPv6 route — telemetry silently
-    # never leaves. Forcing an /etc/hosts entry keeps resolution on IPv4; TLS
-    # SNI/cert validation still uses the hostname, so nothing else changes.
-    # SIGNOZ_INGEST_HOST / SIGNOZ_INGEST_IP are written to demo/.env by
-    # demo-lite/setup.sh (resolved fresh each run, so no stale IP is committed).
+      # Where the demo collector ships telemetry — the self-hosted SigNoz OTel
+      # collector on the host. otelcol-config-extras.yml reads this; default is
+      # host.docker.internal:4317. No ingestion key is needed for self-hosted.
+      - SIGNOZ_OTLP_ENDPOINT=${SIGNOZ_OTLP_ENDPOINT:-host.docker.internal:4317}
+    # Make host.docker.internal resolve to the host from inside the demo
+    # network. Docker Desktop provides it automatically; the explicit
+    # host-gateway mapping makes it work on plain Linux docker too.
     extra_hosts:
-      - "${SIGNOZ_INGEST_HOST:?run demo-lite/setup.sh}:${SIGNOZ_INGEST_IP:?run demo-lite/setup.sh}"
+      - "host.docker.internal:host-gateway"

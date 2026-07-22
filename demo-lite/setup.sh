@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # FireDrill — provision the target system (opentelemetry-demo) and point its
-# collector at SigNoz Cloud. Idempotent; safe to re-run.
+# collector at the SELF-HOSTED SigNoz installed by Foundry. Idempotent; safe to
+# re-run.
 #
 # Usage:  bash demo-lite/setup.sh
+#
+# The demo's collector ships OTLP to the host's SigNoz ingester on
+# host.docker.internal:4317 (see compose.override.yaml + otelcol-config-extras.yml).
+# Self-hosted needs no ingestion key and no IPv4 NAT64 pin — the host-gateway
+# mapping in the override resolves host.docker.internal from inside the demo net.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,6 +36,10 @@ DEMO_REF="${DEMO_REF:-main}"
 # image digests — never pin one side alone.
 DEMO_IMAGE_VERSION="${DEMO_IMAGE_VERSION:-latest}"
 
+# Where the demo collector ships telemetry. Self-hosted default reaches the
+# host's SigNoz ingester; override to a Cloud ingest host:443 if ever needed.
+SIGNOZ_OTLP_ENDPOINT="${SIGNOZ_OTLP_ENDPOINT:-host.docker.internal:4317}"
+
 if [ ! -d "$DEMO_DIR/.git" ]; then
   echo "==> Cloning opentelemetry-demo ($DEMO_REF) into ./demo"
   git clone --depth 1 --branch "$DEMO_REF" \
@@ -44,58 +54,30 @@ cp "$REPO_ROOT/demo-lite/otelcol-config-extras.yml" \
 cp "$REPO_ROOT/demo-lite/compose.override.yaml" \
    "$DEMO_DIR/compose.override.yaml"
 
-KEY="$(tr -d '\r' < "$REPO_ROOT/.env" | grep '^SIGNOZ_INGESTION_KEY=' | cut -d= -f2- || true)"
-if [ -z "$KEY" ]; then
-  echo "!! SIGNOZ_INGESTION_KEY is empty in $REPO_ROOT/.env — set it first." >&2
-  exit 1
-fi
-
-# Resolve the SigNoz ingest host to its IPv4 address so compose.override.yaml
-# can pin it via extra_hosts. Without this, Docker Desktop on WSL2 hands the
-# collector a NAT64 IPv6 (64:ff9b::/96) that the bridge can't route, and
-# telemetry silently never leaves the collector. The host is the single source
-# of truth in otelcol-config-extras.yml, so read it back from there.
-INGEST_HOST="$(grep -oE 'ingest\.[a-z0-9]+\.signoz\.cloud' \
-  "$REPO_ROOT/demo-lite/otelcol-config-extras.yml" | head -1)"
-if [ -z "$INGEST_HOST" ]; then
-  echo "!! Could not find the ingest host in otelcol-config-extras.yml." >&2
-  exit 1
-fi
-
-resolve_ipv4() {
-  # gethostbyname returns the A record only (never IPv6); falls back to a
-  # busybox container if no python is on PATH.
-  python  -c "import socket;print(socket.gethostbyname('$1'))" 2>/dev/null && return
-  python3 -c "import socket;print(socket.gethostbyname('$1'))" 2>/dev/null && return
-  docker run --rm busybox nslookup "$1" 2>/dev/null \
-    | awk '/^Address/ && $NF ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {print $NF; exit}'
-}
-INGEST_IP="$(resolve_ipv4 "$INGEST_HOST" | tr -d '\r')"
-if [ -z "$INGEST_IP" ]; then
-  echo "!! Could not resolve an IPv4 for $INGEST_HOST." >&2
-  exit 1
-fi
-echo "==> Resolved $INGEST_HOST -> $INGEST_IP (pinning to IPv4 for the collector)"
-
-# Append to the demo's .env, NOT .env.override. Compose only auto-loads `.env`;
-# `.env.override` is read solely by the demo's Makefile, which passes
-# `--env-file .env --env-file .env.override` explicitly. Writing the key to
-# .env.override would leave a plain `docker compose up` with an unresolved
-# variable and a collector that can't authenticate.
-# Later duplicate keys win, so appending safely overrides upstream defaults.
+# Append our managed vars to the demo's .env. Compose only auto-loads `.env`
+# (not `.env.override`, which the demo's Makefile passes explicitly). Later
+# duplicate keys win, so appending safely overrides upstream defaults. Remove
+# any prior FireDrill block first (everything from the first marker to EOF) so
+# re-runs stay clean. Use awk with a \r?$ anchor rather than `sed /^marker$/`:
+# git-bash on Windows writes CRLF, and the trailing \r makes `$` never match,
+# which silently accumulates duplicate blocks.
 MARKER="# --- FireDrill (managed by demo-lite/setup.sh) ---"
-if grep -q "^$MARKER$" "$DEMO_DIR/.env" 2>/dev/null; then
-  sed -i.bak "/^$MARKER$/,\$d" "$DEMO_DIR/.env" && rm -f "$DEMO_DIR/.env.bak"
+if [ -f "$DEMO_DIR/.env" ]; then
+  awk '/^# --- FireDrill \(managed by demo-lite\/setup\.sh\) ---\r?$/{exit} {print}' \
+    "$DEMO_DIR/.env" > "$DEMO_DIR/.env.tmp" && mv "$DEMO_DIR/.env.tmp" "$DEMO_DIR/.env"
 fi
 {
   echo "$MARKER"
-  echo "SIGNOZ_INGESTION_KEY=$KEY"
   echo "DEMO_VERSION=$DEMO_IMAGE_VERSION"
-  echo "SIGNOZ_INGEST_HOST=$INGEST_HOST"
-  echo "SIGNOZ_INGEST_IP=$INGEST_IP"
+  echo "SIGNOZ_OTLP_ENDPOINT=$SIGNOZ_OTLP_ENDPOINT"
+  # SigNoz owns host :8080 on self-hosted, so move the demo storefront to :8081.
+  # ENVOY_PORT is the demo's single knob: it drives both the frontend-proxy
+  # published+listen port and load-generator's target (frontend-proxy:$ENVOY_PORT),
+  # so everything stays consistent. Storefront then lives at http://localhost:8081.
+  echo "ENVOY_PORT=8081"
 } >> "$DEMO_DIR/.env"
 
-echo "==> Wrote ingest key, image version, and ingest IPv4 pin to demo/.env"
+echo "==> Wrote image version + OTLP endpoint ($SIGNOZ_OTLP_ENDPOINT) + ENVOY_PORT=8081 to demo/.env"
 
 cat <<'EOF'
 
@@ -110,9 +92,12 @@ cat <<'EOF'
 
   Do NOT add `-f compose.observability.yaml`. That starts the demo's own
   Jaeger + Prometheus + Grafana + OpenSearch stack — the heaviest part of the
-  demo, and redundant when SigNoz Cloud is our backend. Skipping it is what
-  makes this deployment "lite".
+  demo, and redundant when SigNoz is our backend. Skipping it is what makes
+  this deployment "lite".
 
-  Verify telemetry is leaving the collector:
+  Verify telemetry is leaving the collector for host.docker.internal:4317:
       docker compose logs -f otel-collector
+
+  Then in SigNoz (http://localhost:8080) the demo services should appear under
+  Services within a minute or two.
 EOF

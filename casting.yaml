@@ -1,17 +1,13 @@
-# FireDrill — SigNoz deployment, managed by SigNoz Foundry (foundryctl).
-#
-# Apply with:   foundryctl cast -f casting.yaml
-#   cast = gauge (check tooling) + forge (generate manifests) + deploy.
-#   forge writes generated files to ./pours/ and produces casting.yaml.lock.
-#
-# Do NOT hand-edit anything under pours/ — forge overwrites it. Anything
-# Foundry does not model (memory limits, networks, volumes) belongs under
-# spec.patches as RFC 6902 JSON Patch operations, so customizations survive
-# a re-forge.
+# FireDrill: SigNoz deployment, managed by SigNoz Foundry (foundryctl).
 apiVersion: v1alpha1
+kind: Installation
 metadata:
   name: signoz
 spec:
   deployment:
     mode: docker
     flavor: compose
+    
+  mcp:
+    spec:
+      enabled: true

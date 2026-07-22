@@ -18,7 +18,10 @@ if (error) throw error;
 const org = orgs?.[0];
 if (!org) throw new Error("no org found — is the seed applied?");
 
-const { graph, stats } = await runRecon(org.id, 30);
+// Window in minutes (default 30). Pass a wider window when the target app has
+// been idle, e.g. `recon 1440` for the last 24h.
+const windowMin = Number(process.argv[2]) || 30;
+const { graph, stats, mcpServices } = await runRecon(org.id, windowMin);
 
 console.log(`\n=== recon for org "${org.name}" (${org.id})`);
 console.log(`services (${graph.services.length}):  ▶ = entry point`);
@@ -30,6 +33,10 @@ for (const s of graph.services) {
 }
 console.log(`edges (${graph.edges.length}):`);
 for (const e of graph.edges) console.log(`  ${e.from_service} -> ${e.to_service}`);
+console.log(
+  `\nMCP cross-check (signoz_list_services via SigNoz MCP server): ${mcpServices.length} services` +
+    (mcpServices.length ? ` — ${mcpServices.join(", ")}` : " (none in window)"),
+);
 
 const { data: svcRows } = await supabase
   .from("services")
