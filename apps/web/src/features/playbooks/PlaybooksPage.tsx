@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { parse as parseYaml, stringify as toYaml } from "yaml";
 import {
   Playbook,
@@ -16,6 +15,7 @@ import { useAuth } from "@/lib/auth";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
 import { MultiSelect } from "@/features/audit/MultiSelect";
+import { useAuditRun } from "@/features/audit/useAuditRun";
 import { Field, NumberInput, Section, TextArea, TextInput, Toggle } from "./fields";
 import { StepEditor } from "./StepEditor";
 import { PlaybookPreview } from "./PlaybookPreview";
@@ -58,7 +58,6 @@ function blankPlaybook(discovered: string[]): Playbook {
 }
 
 export function PlaybooksPage() {
-  const navigate = useNavigate();
   const { session } = useAuth();
   const { currentOrg } = useOrg();
   const queryClient = useQueryClient();
@@ -70,6 +69,7 @@ export function PlaybooksPage() {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { running, stage, progress, error: runError, launch } = useAuditRun();
 
   const canEdit = currentOrg?.role === "admin" || currentOrg?.role === "operator";
 
@@ -103,6 +103,12 @@ export function PlaybooksPage() {
 
   const capabilities = useMemo(() => capabilityMap(discovered), [discovered]);
   const yaml = useMemo(() => (draft ? toYaml(draft) : ""), [draft]);
+  const existingNames = useMemo(() => new Set(saved.map((p) => p.name)), [saved]);
+
+  // Saving under a name that already exists upserts onto that row. Say so
+  // BEFORE the click, not after it silently overwrote someone's playbook.
+  const willOverwrite =
+    !!draft && editingId === null && existingNames.has(draft.metadata.name);
 
   // ── mutations on the draft ──────────────────────────────────
   function patchSpec(patch: Partial<Playbook["spec"]>) {
@@ -147,11 +153,26 @@ export function PlaybooksPage() {
 
   function doImport() {
     setError(null);
+
+    // Empty input parses to null, which zod reports as
+    // "(root): Expected object, received null" — technically true and useless.
+    if (!importText.trim()) {
+      setError("Paste a playbook first — the box is empty.");
+      return;
+    }
+
     try {
-      const parsed = Playbook.safeParse(parseYaml(importText));
+      const raw = parseYaml(importText);
+      if (raw === null || typeof raw !== "object") {
+        setError(
+          "That doesn't look like a playbook. Expected a YAML mapping starting with `apiVersion: firedrill/v1`.",
+        );
+        return;
+      }
+      const parsed = Playbook.safeParse(raw);
       if (!parsed.success) {
         setError(
-          "Invalid playbook: " +
+          "Invalid playbook — " +
             parsed.error.issues
               .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
               .join("; "),
@@ -195,33 +216,29 @@ export function PlaybooksPage() {
       setError(e.message);
       return;
     }
+    const wasUpdate = editingId !== null || existingNames.has(draft.metadata.name);
     setEditingId(data.id as string);
-    setNote("Saved to the library.");
+    setNote(
+      wasUpdate
+        ? `Updated “${draft.metadata.name}” in the library.`
+        : `Saved “${draft.metadata.name}” to the library.`,
+    );
     void queryClient.invalidateQueries({ queryKey: ["playbooks", currentOrg.id] });
   }
 
   async function run() {
-    if (!draft || !currentOrg) return;
-    setBusy(true);
+    if (!draft || !currentOrg || running) return;
     setError(null);
-    const { data, error: e } = await supabase
-      .from("audit_runs")
-      .insert({
-        org_id: currentOrg.id,
-        requested_by: session?.user.id ?? null,
-        status: "requested",
-        playbook: draft,
-        playbook_id: editingId,
-      })
-      .select("id")
-      .single();
-    setBusy(false);
-    if (e || !data) {
-      setError(e?.message ?? "Failed to launch");
-      return;
-    }
-    setNote("Launched — the agent picks it up now. Watch it on Experiments.");
-    void navigate({ to: "/experiments" });
+    setNote(null);
+    // Launch and FOLLOW it. This previously navigated to /experiments
+    // immediately, which looked identical to having done nothing: the run takes
+    // minutes and nothing on that page was tracking it.
+    await launch({
+      orgId: currentOrg.id,
+      userId: session?.user.id ?? null,
+      playbook: draft,
+      playbookId: editingId,
+    });
   }
 
   async function remove(row: SavedPlaybook) {
@@ -370,29 +387,51 @@ export function PlaybooksPage() {
           </button>
           <button
             onClick={save}
-            disabled={busy || !canEdit}
+            disabled={busy || running || !canEdit}
             className="rounded-md border border-[--color-border] px-3 py-1.5 text-sm hover:bg-[--color-surface] disabled:opacity-50"
           >
-            Save to library
+            {busy ? "Saving…" : willOverwrite ? "Overwrite in library" : "Save to library"}
           </button>
           <button
             onClick={run}
-            disabled={busy || !canEdit}
-            className="rounded-md bg-[--color-accent] px-4 py-1.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+            disabled={busy || running || !canEdit}
+            className="inline-flex items-center gap-2 rounded-md bg-[--color-accent] px-4 py-1.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
           >
-            Run now
+            {running ? (
+              <>
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                {stage ?? "Starting"}…
+                {progress && ` (${progress.index}/${progress.total})`}
+              </>
+            ) : (
+              "Run now"
+            )}
           </button>
         </div>
       </div>
 
       {note && (
         <p className="mb-4 rounded-md border border-[--color-accent]/40 bg-[--color-accent]/5 p-3 text-sm">
-          {note}
+          ✓ {note}
         </p>
       )}
-      {error && (
+      {(error || runError) && (
         <p className="mb-4 rounded-md border border-[--color-danger]/40 bg-[--color-danger]/5 p-3 text-sm text-[--color-danger]">
-          {error}
+          {error ?? runError}
+        </p>
+      )}
+      {running && (
+        <p className="mb-4 rounded-md border border-[--color-accent]/40 bg-[--color-accent]/5 p-3 text-sm">
+          Running{stage ? ` — ${stage}` : ""}
+          {progress ? ` (experiment ${progress.index} of ${progress.total})` : ""}. The
+          agent must be running to pick this up. Jumping to the live timeline as
+          soon as the plan lands…
+        </p>
+      )}
+      {willOverwrite && !running && (
+        <p className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm text-amber-500">
+          A playbook named “{draft.metadata.name}” already exists — saving will
+          overwrite it. Rename it above to keep both.
         </p>
       )}
 
