@@ -1,7 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
   EXPERIMENT_LIBRARY,
   capabilityMap,
@@ -12,6 +10,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { useOrg } from "@/lib/org";
 import { MultiSelect, type MultiSelectOption } from "./MultiSelect";
+import { useAuditRun } from "./useAuditRun";
 
 /**
  * One-click Audit — the primary CTA.
@@ -27,16 +26,11 @@ import { MultiSelect, type MultiSelectOption } from "./MultiSelect";
  * server-side too); a run injects real chaos.
  */
 export function RunAuditButton() {
-  const navigate = useNavigate();
   const { session } = useAuth();
   const { currentOrg } = useOrg();
   const [services, setServices] = useState<string[]>([]);
   const [actions, setActions] = useState<string[]>([]);
-  const [running, setRunning] = useState(false);
-  const [stage, setStage] = useState<string | null>(null);
-  const [progress, setProgress] = useState<{ index: number; total: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const channelRef = useRef<RealtimeChannel | null>(null);
+  const { running, stage, progress, error, launch } = useAuditRun();
 
   const canRun =
     currentOrg?.role === "admin" || currentOrg?.role === "operator";
@@ -107,84 +101,16 @@ export function RunAuditButton() {
 
   async function run() {
     if (!currentOrg || !session || running) return;
-    setRunning(true);
-    setError(null);
-    setStage("starting");
-    setProgress(null);
-
     // The checkbox selection IS a playbook — the same shape a YAML playbook
     // uses, so the agent has one code path for both.
-    const playbook = selectionPlaybook({
-      services,
-      actions: actions as ActionType[],
+    await launch({
+      orgId: currentOrg.id,
+      userId: session.user.id,
+      playbook: selectionPlaybook({
+        services,
+        actions: actions as ActionType[],
+      }),
     });
-
-    const { data, error: insErr } = await supabase
-      .from("audit_runs")
-      .insert({
-        org_id: currentOrg.id,
-        requested_by: session.user.id,
-        status: "requested",
-        playbook,
-      })
-      .select("id")
-      .single();
-
-    if (insErr || !data) {
-      setError(insErr?.message ?? "Failed to start audit");
-      setRunning(false);
-      return;
-    }
-    const runId = data.id as string;
-
-    const channel = supabase
-      .channel(`audit_run:${runId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "audit_runs",
-          filter: `id=eq.${runId}`,
-        },
-        (payload) => {
-          const row = payload.new as {
-            stage: string | null;
-            status: string;
-            experiment_id: string | null;
-            current_index: number | null;
-            total_experiments: number | null;
-            error: string | null;
-          };
-          setStage(row.stage);
-          if (row.total_experiments) {
-            setProgress({
-              index: (row.current_index ?? 0) + 1,
-              total: row.total_experiments,
-            });
-          }
-          if (row.experiment_id) {
-            cleanup();
-            navigate({
-              to: "/experiments/$experimentId",
-              params: { experimentId: row.experiment_id },
-            });
-          } else if (row.status === "failed") {
-            setError(row.error ?? "Audit failed");
-            setRunning(false);
-            cleanup();
-          }
-        },
-      )
-      .subscribe();
-    channelRef.current = channel;
-  }
-
-  function cleanup() {
-    if (channelRef.current) {
-      supabase.removeChannel(channelRef.current);
-      channelRef.current = null;
-    }
   }
 
   if (!canRun) return null;
