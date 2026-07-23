@@ -28,6 +28,9 @@ function anthropic(): Anthropic {
 // Overridable so a demo can pin a cheaper/faster model without code changes.
 export const DEFAULT_MODEL = process.env.FIREDRILL_MODEL ?? "claude-sonnet-5";
 
+// Corrective retries on invalid structured output before giving up.
+const MAX_ATTEMPTS = 3;
+
 export interface StructuredArgs<T> {
   stage: string; // pipeline stage, becomes gen_ai span name + attribute
   schema: z.ZodType<T>;
@@ -52,51 +55,93 @@ export async function structuredLLM<T>(
     $refStrategy: "none",
   }) as Anthropic.Tool.InputSchema;
 
-  const { result, usage } = await withLLMSpan(
-    {
-      stage: args.stage,
-      model,
-      experimentId: args.experimentId,
-    },
-    () =>
-      anthropic().messages.create({
+  // Cumulative usage across attempts — a corrective retry still costs tokens and
+  // ai_spend must reflect the true bill.
+  const total: LLMUsage = { tokens_in: 0, tokens_out: 0, cost_usd: 0 };
+  const messages: Anthropic.MessageParam[] = [
+    { role: "user", content: args.user },
+  ];
+  let lastError = "";
+  let lastSnippet = "";
+
+  // Retry with correction. The common failure is a tool call that OMITS a
+  // required field (e.g. plan returns {reasoning} with no experiments) or
+  // mistypes one — coerceToSchema can't invent a missing field, but feeding the
+  // exact validation error back as a tool_result lets the model fix it in place.
+  // Intermittent non-compliance that would otherwise abort a live audit run now
+  // self-heals within MAX_ATTEMPTS.
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    const { result, usage } = await withLLMSpan(
+      {
+        stage: args.stage,
         model,
-        max_tokens: args.maxTokens ?? 2048,
-        system: args.system,
-        tools: [
-          {
-            name: args.toolName,
-            description: args.toolDescription,
-            input_schema: inputSchema,
-          },
-        ],
-        tool_choice: { type: "tool", name: args.toolName },
-        messages: [{ role: "user", content: args.user }],
-      }),
+        experimentId: args.experimentId,
+      },
+      () =>
+        anthropic().messages.create({
+          model,
+          max_tokens: args.maxTokens ?? 2048,
+          system: args.system,
+          tools: [
+            {
+              name: args.toolName,
+              description: args.toolDescription,
+              input_schema: inputSchema,
+            },
+          ],
+          tool_choice: { type: "tool", name: args.toolName },
+          messages,
+        }),
+    );
+    total.tokens_in += usage.tokens_in;
+    total.tokens_out += usage.tokens_out;
+    total.cost_usd += usage.cost_usd;
+
+    const toolUse = result.content.find((b) => b.type === "tool_use");
+    if (toolUse && toolUse.type === "tool_use") {
+      const parsed = coerceToSchema(args.schema, toolUse.input);
+      if (parsed.success) return { value: parsed.data, usage: total };
+
+      lastError = parsed.error.issues
+        .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
+        .join("; ");
+      lastSnippet = JSON.stringify(toolUse.input).slice(0, 400);
+
+      if (attempt < MAX_ATTEMPTS) {
+        messages.push({
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: toolUse.id,
+              name: toolUse.name,
+              input: toolUse.input,
+            },
+          ],
+        });
+        messages.push({
+          role: "user",
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: toolUse.id,
+              is_error: true,
+              content: `That ${args.toolName} call failed validation: ${lastError}. Call ${args.toolName} again with EVERY required field present and correctly typed.`,
+            },
+          ],
+        });
+      }
+    } else {
+      // tool_choice forces a tool call, so this is rare — retry the same prompt.
+      lastError = `model did not call ${args.toolName} (stop_reason=${result.stop_reason})`;
+      lastSnippet = "";
+    }
+  }
+
+  throw new Error(
+    `${args.stage}: tool output failed validation after ${MAX_ATTEMPTS} attempts ` +
+      `(out_tokens=${total.tokens_out}). ${lastError}. Raw input: ${lastSnippet}`,
   );
-
-  const toolUse = result.content.find((b) => b.type === "tool_use");
-  if (!toolUse || toolUse.type !== "tool_use") {
-    throw new Error(
-      `${args.stage}: model did not call ${args.toolName} (stop_reason=${result.stop_reason})`,
-    );
-  }
-
-  // Zod-parse the tool input, recovering from a known tool-use quirk first (see
-  // coerceToSchema). On genuine mismatch, surface stop_reason + a snippet of
-  // what the model actually sent — a "received string" for an array field with
-  // stop_reason=max_tokens means the tool JSON was truncated (raise max_tokens).
-  const parsed = coerceToSchema(args.schema, toolUse.input);
-  if (!parsed.success) {
-    const snippet = JSON.stringify(toolUse.input).slice(0, 400);
-    throw new Error(
-      `${args.stage}: tool output failed validation (stop_reason=${result.stop_reason}, ` +
-        `out_tokens=${usage.tokens_out}). ${parsed.error.issues
-          .map((i) => `${i.path.join(".")}: ${i.message}`)
-          .join("; ")}. Raw input: ${snippet}`,
-    );
-  }
-  return { value: parsed.data, usage };
 }
 
 // Models sometimes JSON-stringify structured tool output instead of emitting it
