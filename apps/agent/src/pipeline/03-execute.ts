@@ -47,8 +47,8 @@ export async function runExecute(
     .eq("id", experimentId);
 
   let body: unknown;
-  try {
-    const res = await fetch(`${runnerUrl}/inject`, {
+  const dispatch = () =>
+    fetch(`${runnerUrl}/inject`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -60,10 +60,33 @@ export async function runExecute(
         params: exp.params,
       }),
     });
+
+  // A connection-level failure ("fetch failed") usually means the runner isn't
+  // up, but can also be a transient blip under load — retry the CONNECTION a few
+  // times with backoff. An HTTP error response is a real rejection: don't retry.
+  let res: Response | undefined;
+  let connectErr = "";
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      res = await dispatch();
+      break;
+    } catch (err) {
+      connectErr = err instanceof Error ? err.message : String(err);
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 500 * attempt));
+    }
+  }
+
+  try {
+    if (!res) {
+      throw new Error(
+        `runner unreachable at ${runnerUrl} (${connectErr}) — is it running? ` +
+          `Start it: pnpm --filter @firedrill/runner start`,
+      );
+    }
     body = await res.json().catch(() => ({}));
     if (!res.ok) {
       const err = (body as { error?: string }).error ?? `HTTP ${res.status}`;
-      throw new Error(err);
+      throw new Error(`runner rejected injection: ${err}`);
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -72,7 +95,7 @@ export async function runExecute(
       .update({ status: "failed", ended_at: new Date().toISOString() })
       .eq("id", experimentId);
     await logEvent(experimentId, "injected", { ok: false, error: message });
-    throw new Error(`execute: runner rejected injection: ${message}`);
+    throw new Error(`execute: ${message}`);
   }
 
   const response = RunnerResponse.parse(body);
