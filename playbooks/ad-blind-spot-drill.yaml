@@ -1,0 +1,106 @@
+apiVersion: firedrill/v1
+kind: Playbook
+
+metadata:
+  name: ad-blind-spot-drill
+  description: >-
+    Does our monitoring actually notice when the ad service degrades? Walks the
+    ad path from mild (CPU throttle) to blunt (process death), asserting a
+    named SigNoz alert for each.
+  owner: platform-sre
+  tags: [ad, observability, weekly]
+
+spec:
+  # Everything below is scoped to these services unless a step overrides it.
+  # Infra (flagd, load-generator, telemetry-docs) is always excluded — killing
+  # flagd would disable our own fault injection.
+  targets:
+    services:
+      - ad
+      - image-provider
+
+  # Ordered least → most disruptive, so a drill stopped early still produced
+  # useful signal.
+  steps:
+    - name: ad-cpu-saturation
+      action: cpu-stress
+      services: [ad]
+      params:
+        duration_s: 120
+        cpu_load_pct: 90
+      hypothesis: >-
+        Throttling ad's CPU pushes its p99 past the latency SLO, and a
+        saturation or latency alert should fire before users notice.
+      expect:
+        should_alert: true
+        alert_name: AdServiceHighLatency
+        max_time_to_detect_s: 120
+        signals: [traces, metrics]
+        rationale: >-
+          Span durations degrade immediately under throttle; container CPU
+          metrics corroborate it.
+
+    - name: ad-dependency-errors
+      action: errors
+      services: [ad]
+      params:
+        duration_s: 120
+        error_rate: 0.5
+      hypothesis: >-
+        Half of ad's responses failing should raise the service error rate and
+        trip an error-rate alert, not just degrade the page silently.
+      expect:
+        should_alert: true
+        alert_name: AdServiceErrorRate
+        max_time_to_detect_s: 90
+        signals: [traces, logs]
+
+    - name: image-provider-slow
+      action: latency
+      services: [image-provider]
+      params:
+        duration_s: 120
+        latency_ms: 3000
+      hypothesis: >-
+        Three seconds of added image latency is user-visible; a latency alert
+        should fire well inside two minutes.
+      expect:
+        should_alert: true
+        alert_name: ImageProviderHighLatency
+        max_time_to_detect_s: 120
+        signals: [traces, metrics]
+
+    # Kept in the file but skipped by default: a kill is the bluntest test and
+    # we only want it in the monthly drill. `skip` beats commenting out because
+    # it still reviews and diffs.
+    - name: ad-hard-outage
+      action: kill-restart
+      services: [ad]
+      skip: true
+      params:
+        duration_s: 60
+      hypothesis: >-
+        Killing ad outright should produce an unmistakable availability gap and
+        an alert within a minute.
+      expect:
+        should_alert: true
+        alert_name: AdServiceDown
+        max_time_to_detect_s: 60
+        signals: [traces, metrics]
+
+  execution:
+    mode: sequential
+    # A runner hiccup on step 1 shouldn't cost us the rest of the drill.
+    stop_on_failure: false
+    # Let each fault's tail drain before the next step measures its baseline.
+    cooldown_s: 45
+
+  remediation:
+    propose: true
+    allow: [create_alert, create_dashboard]
+    require_approval: true
+
+  guardrails:
+    # 3 active steps × 120s = 360s; the ceiling leaves room to un-skip one.
+    max_total_fault_s: 600
+    max_experiments: 6

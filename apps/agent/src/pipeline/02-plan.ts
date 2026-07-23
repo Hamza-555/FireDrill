@@ -13,9 +13,15 @@
 import {
   PlanOutput,
   type PlanOutput as PlanOutputT,
+  type Playbook,
+  type ActionType,
   EXPERIMENT_LIBRARY,
   capabilityMap,
   isSupported,
+  isExplicit,
+  expandPlaybook,
+  checkGuardrails,
+  resolveTargetServices,
 } from "@firedrill/shared";
 import { queryTraceStats, type TraceStats } from "@firedrill/signoz";
 import type { LLMUsage } from "@firedrill/otel";
@@ -37,12 +43,28 @@ export interface PlanResult {
   plan: PlanOutputT;
   experimentIds: string[];
   usage: LLMUsage;
+  /** Non-fatal things the caller should surface (dropped targets, guardrails). */
+  warnings: string[];
 }
+
+export interface PlanOptions {
+  windowMinutes?: number;
+  // Tags every experiment (and the plan's own spend) with the one-click audit
+  // that produced them, so the run's report can scope to exactly this batch.
+  auditRunId?: string | null;
+  // Constrains (AI mode) or fully determines (explicit mode) what gets planned.
+  playbook?: Playbook | null;
+}
+
+const ZERO_USAGE: LLMUsage = { tokens_in: 0, tokens_out: 0, cost_usd: 0 };
 
 export async function runPlan(
   orgId: string,
-  windowMinutes = 30,
+  opts: PlanOptions = {},
 ): Promise<PlanResult> {
+  const windowMinutes = opts.windowMinutes ?? 30;
+  const auditRunId = opts.auditRunId ?? null;
+  const playbook = opts.playbook ?? null;
   const supabase = db();
 
   const [{ data: services, error: svcErr }, { data: edges, error: edgeErr }] =
@@ -62,6 +84,57 @@ export async function runPlan(
     throw new Error("plan: no services in catalog — run recon first");
   }
 
+  const discovered = (services as ServiceRow[]).map(
+    (s) => s.signoz_service_name,
+  );
+  const byName = new Map(
+    (services as ServiceRow[]).map((s) => [s.signoz_service_name, s]),
+  );
+
+  // ── Explicit playbook: deterministic, no LLM ────────────────────
+  // The steps were authored by a human (or generated and then reviewed), so
+  // there is nothing to design. Same input → same experiments, every run.
+  if (playbook && isExplicit(playbook)) {
+    const expansion = expandPlaybook(playbook, discovered);
+    const blocked = checkGuardrails(playbook, expansion);
+    if (blocked) throw new Error(`plan: ${blocked}`);
+    for (const w of expansion.warnings) console.warn(`plan: ${w}`);
+
+    const experimentIds: string[] = [];
+    for (const e of expansion.experiments) {
+      const service = byName.get(e.service_name);
+      if (!service) continue; // expansion already intersected with discovered
+      experimentIds.push(
+        await persistExperiment(orgId, auditRunId, service.id, {
+          service_name: e.service_name,
+          hypothesis: e.hypothesis,
+          action_type: e.action_type,
+          params: e.params as never,
+          expected_detection: e.expected_detection,
+          blast_radius: `Playbook step "${e.step_name}".`,
+        }),
+      );
+    }
+
+    return {
+      plan: {
+        experiments: expansion.experiments.map((e) => ({
+          service_name: e.service_name,
+          hypothesis: e.hypothesis,
+          action_type: e.action_type,
+          params: e.params as never,
+          expected_detection: e.expected_detection,
+          blast_radius: `Playbook step "${e.step_name}".`,
+        })),
+        reasoning: `Deterministic expansion of playbook "${playbook.metadata.name}" — no LLM.`,
+      },
+      experimentIds,
+      usage: ZERO_USAGE,
+      warnings: expansion.warnings,
+    };
+  }
+
+  // ── AI mode: the planner designs, bounded by the playbook ───────
   // Live load snapshot for context (no LLM, just facts).
   const endMs = Date.now();
   const stats = await queryTraceStats({
@@ -72,10 +145,32 @@ export async function runPlan(
   // The capability map: which discovered services can take which fault. This
   // is the Experiment Library intersected with reality — the planner may only
   // choose from it, and we enforce that deterministically after the call.
-  const discovered = (services as ServiceRow[]).map(
-    (s) => s.signoz_service_name,
+  // A playbook narrows it further: only its target services, only its allowed
+  // fault types. The planner literally cannot see anything outside that box.
+  const warnings: string[] = [];
+  const allowedServices = playbook
+    ? resolveTargetServices(playbook.spec.targets, discovered)
+    : discovered;
+  if (playbook && !allowedServices.length) {
+    throw new Error(
+      "plan: playbook targets matched no discovered services — nothing to attack",
+    );
+  }
+  const allowedActions: ActionType[] = playbook?.spec.plan.actions.length
+    ? playbook.spec.plan.actions
+    : [];
+
+  const capabilities = narrowCapabilities(
+    capabilityMap(discovered),
+    allowedServices,
+    allowedActions,
   );
-  const capabilities = capabilityMap(discovered);
+  if (!Object.values(capabilities).some((t) => t.length)) {
+    throw new Error(
+      "plan: the selected services and fault types have no runnable combination",
+    );
+  }
+  const maxExperiments = playbook?.spec.plan.max_experiments ?? 2;
 
   const { value: plan, usage } = await structuredLLM({
     stage: "02-plan",
@@ -83,33 +178,34 @@ export async function runPlan(
     toolName: "submit_experiment_plan",
     toolDescription:
       "Submit the chaos experiments to run against the target system.",
-    system: SYSTEM_PROMPT,
+    system: systemPrompt(maxExperiments),
     user: buildUserPrompt(
-      services as ServiceRow[],
+      (services as ServiceRow[]).filter((s) =>
+        allowedServices.includes(s.signoz_service_name),
+      ),
       edges as EdgeRow[],
       stats,
       capabilities,
+      playbook?.spec.plan.focus,
     ),
     maxTokens: 2560,
   });
 
   // Plan designs many experiments in one call — an org-level cost, not tied to
   // a single experiment.
-  await persistSpend(orgId, "02-plan", usage, null);
+  await persistSpend(orgId, "02-plan", usage, null, auditRunId);
 
-  // Map planned experiments (keyed by service name) onto real service rows and
-  // persist. A hallucinated service name is dropped loudly rather than written.
-  const byName = new Map(
-    (services as ServiceRow[]).map((s) => [s.signoz_service_name, s]),
-  );
+  // Map planned experiments onto real service rows and persist. A hallucinated
+  // service name — or one outside the playbook's targets — is dropped loudly
+  // rather than written: the model constrains, the code enforces.
   const experimentIds: string[] = [];
 
-  for (const exp of plan.experiments) {
+  for (const exp of plan.experiments.slice(0, maxExperiments)) {
     const service = byName.get(exp.service_name);
     if (!service) {
-      console.warn(
-        `plan: model targeted unknown service "${exp.service_name}" — skipping`,
-      );
+      const m = `model targeted unknown service "${exp.service_name}" — skipped`;
+      console.warn(`plan: ${m}`);
+      warnings.push(m);
       continue;
     }
 
@@ -117,43 +213,100 @@ export async function runPlan(
     // faults, a hallucinated (service, action) pair is dropped rather than
     // dispatched to the runner, which would reject it anyway.
     if (!isSupported(exp.action_type, exp.service_name, discovered)) {
-      console.warn(
-        `plan: "${exp.action_type}" not supported on "${exp.service_name}" — skipping`,
-      );
+      const m = `"${exp.action_type}" not supported on "${exp.service_name}" — skipped`;
+      console.warn(`plan: ${m}`);
+      warnings.push(m);
       continue;
     }
 
-    const { data: inserted, error: insErr } = await supabase
-      .from("experiments")
-      .insert({
-        org_id: orgId,
-        service_id: service.id,
-        hypothesis: exp.hypothesis,
-        action_type: exp.action_type,
-        params: exp.params,
-        expected_detection: exp.expected_detection,
-        status: "planned",
-      })
-      .select("id")
-      .single();
-    if (insErr) throw new Error(`plan: insert experiment failed: ${insErr.message}`);
+    // Enforce the playbook's box independently of the prompt. The planner was
+    // only shown allowed pairs; this makes ignoring that impossible, not just
+    // unlikely.
+    if (!allowedServices.includes(exp.service_name)) {
+      const m = `"${exp.service_name}" is outside the selected services — skipped`;
+      console.warn(`plan: ${m}`);
+      warnings.push(m);
+      continue;
+    }
+    if (allowedActions.length && !allowedActions.includes(exp.action_type)) {
+      const m = `"${exp.action_type}" is outside the selected fault types — skipped`;
+      console.warn(`plan: ${m}`);
+      warnings.push(m);
+      continue;
+    }
 
-    experimentIds.push(inserted.id);
-    await logEvent(inserted.id, "planned", {
-      service: exp.service_name,
+    experimentIds.push(
+      await persistExperiment(orgId, auditRunId, service.id, exp),
+    );
+  }
+
+  return { plan, experimentIds, usage, warnings };
+}
+
+// Insert one experiment + its `planned` timeline event. Shared by the
+// deterministic and AI paths so both produce identical rows and events.
+async function persistExperiment(
+  orgId: string,
+  auditRunId: string | null,
+  serviceId: string,
+  exp: {
+    service_name: string;
+    hypothesis: string;
+    action_type: ActionType;
+    params: Record<string, unknown>;
+    expected_detection: unknown;
+    blast_radius: string;
+  },
+): Promise<string> {
+  const { data: inserted, error: insErr } = await db()
+    .from("experiments")
+    .insert({
+      org_id: orgId,
+      audit_run_id: auditRunId,
+      service_id: serviceId,
       hypothesis: exp.hypothesis,
       action_type: exp.action_type,
       params: exp.params,
       expected_detection: exp.expected_detection,
-      blast_radius: exp.blast_radius,
-    });
-  }
+      status: "planned",
+    })
+    .select("id")
+    .single();
+  if (insErr) throw new Error(`plan: insert experiment failed: ${insErr.message}`);
 
-  return { plan, experimentIds, usage };
+  await logEvent(inserted.id, "planned", {
+    service: exp.service_name,
+    hypothesis: exp.hypothesis,
+    action_type: exp.action_type,
+    params: exp.params,
+    expected_detection: exp.expected_detection,
+    blast_radius: exp.blast_radius,
+  });
+  return inserted.id;
 }
 
-const SYSTEM_PROMPT = `You are FireDrill, a chaos engineer that red-teams a
-distributed system to find resilience gaps AND gaps in its observability.
+// Restrict the capability map to the playbook's services and fault types. The
+// planner is shown ONLY what survives, so out-of-scope options never appear.
+function narrowCapabilities(
+  map: Record<ActionType, string[]>,
+  allowedServices: string[],
+  allowedActions: ActionType[],
+): Record<ActionType, string[]> {
+  const serviceSet = new Set(allowedServices);
+  const out = {} as Record<ActionType, string[]>;
+  for (const [action, targets] of Object.entries(map) as [ActionType, string[]][]) {
+    if (allowedActions.length && !allowedActions.includes(action)) {
+      out[action] = [];
+      continue;
+    }
+    out[action] = targets.filter((t) => serviceSet.has(t));
+  }
+  return out;
+}
+
+const systemPrompt = (maxExperiments: number) => `You are FireDrill, a chaos
+engineer that red-teams a distributed system to find resilience gaps AND gaps in
+its observability.
 
 You SELECT experiments from a fixed library of vetted fault types — you do not
 invent new ones. Rules you must follow:
@@ -172,8 +325,9 @@ invent new ones. Rules you must follow:
   library entry's expected signals and alert as your starting point.
 - Prefer experiments that stress dependency edges and entry points, where a
   fault has the widest blast radius.
-- Design EXACTLY 2 experiments (add a 3rd only if a distinct, high-value blind
-  spot clearly demands it). Favor a small, high-signal set over volume.
+- Design AT MOST ${maxExperiments} experiment${maxExperiments === 1 ? "" : "s"}.
+  Favor a small, high-signal set over volume; if one sharp experiment covers the
+  risk, design one.
 
 Be concrete and safe: short durations, realistic fault sizes. Be terse: keep
 each hypothesis to ONE sentence, expected_detection.rationale to one short
@@ -206,6 +360,7 @@ function buildUserPrompt(
   edges: EdgeRow[],
   stats: TraceStats[],
   capabilities: Record<string, string[]>,
+  focus?: string,
 ): string {
   const inbound = new Set(edges.map((e) => e.to_service));
   const statByName = new Map(stats.map((s) => [s.service, s]));
@@ -225,8 +380,12 @@ function buildUserPrompt(
     ? edges.map((e) => `- ${e.from_service} -> ${e.to_service}`).join("\n")
     : "- (none discovered)";
 
-  return `Target system topology (discovered from traces).
+  const focusLine = focus
+    ? `\nOperator focus for this run (weight it heavily): ${focus}\n`
+    : "";
 
+  return `Target system topology (discovered from traces).
+${focusLine}
 Services:
 ${serviceLines}
 

@@ -20,7 +20,7 @@ const org = orgs?.[0];
 if (!org) throw new Error("no org found — is the seed applied?");
 
 console.log(`Planning experiments for "${org.name}"…\n`);
-const { plan, experimentIds, usage } = await runPlan(org.id, 30);
+const { plan, experimentIds, usage } = await runPlan(org.id, { windowMinutes: 30 });
 
 console.log(`reasoning: ${plan.reasoning}\n`);
 console.log(`=== ${plan.experiments.length} experiments designed:`);

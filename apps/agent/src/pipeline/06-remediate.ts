@@ -19,6 +19,7 @@ import {
   CreateDashboardPayload,
   type RemediateOutput as RemediateOutputT,
 } from "@firedrill/shared";
+import type { RemediationAction as RemediationActionT } from "@firedrill/shared";
 import { createAlertRule, createDashboard } from "@firedrill/signoz";
 import type { LLMUsage } from "@firedrill/otel";
 import { db, logEvent, persistSpend } from "../lib/db";
@@ -34,6 +35,7 @@ interface FindingRow {
 
 interface ExperimentRow {
   org_id: string;
+  audit_run_id: string | null;
   service: { signoz_service_name: string } | null;
 }
 
@@ -43,15 +45,24 @@ export interface RemediateResult {
   usage: LLMUsage;
 }
 
+export interface RemediateOptions {
+  // Fix types the playbook permits. Empty/omitted = all. Enforced after the
+  // LLM call so a playbook that narrows this genuinely narrows what lands in
+  // the approval queue, rather than only asking the model nicely.
+  allow?: RemediationActionT[];
+}
+
 // ── Propose (LLM) ─────────────────────────────────────────────────
 export async function runRemediate(
   experimentId: string,
+  opts: RemediateOptions = {},
 ): Promise<RemediateResult> {
   const supabase = db();
+  const allow = opts.allow ?? [];
 
   const { data: exp, error: expErr } = await supabase
     .from("experiments")
-    .select("org_id, service:services(signoz_service_name)")
+    .select("org_id, audit_run_id, service:services(signoz_service_name)")
     .eq("id", experimentId)
     .single<ExperimentRow>();
   if (expErr) throw new Error(`remediate: load experiment failed: ${expErr.message}`);
@@ -79,13 +90,19 @@ export async function runRemediate(
     experimentId,
   });
 
-  await persistSpend(exp.org_id, "06-remediate", usage, experimentId);
+  await persistSpend(exp.org_id, "06-remediate", usage, experimentId, exp.audit_run_id);
 
   // Attach each proposal to the finding it best addresses: the highest-severity
   // observability gap if there is one, else the first finding.
   const primary = pickPrimaryFinding(findings as FindingRow[]);
   const remediationIds: string[] = [];
   for (const r of remediations.remediations) {
+    if (allow.length && !allow.includes(r.action_type as RemediationActionT)) {
+      console.warn(
+        `remediate: "${r.action_type}" not permitted by the playbook — dropped`,
+      );
+      continue;
+    }
     const { data: inserted, error: insErr } = await supabase
       .from("remediations")
       .insert({

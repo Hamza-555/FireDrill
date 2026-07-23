@@ -11,18 +11,22 @@
     "observe": "tsx scripts/run-observe.ts",
     "audit": "tsx scripts/run-audit.ts",
     "remediate": "tsx scripts/run-remediate.ts",
+    "score": "tsx scripts/run-score.ts",
+    "playbook": "tsx scripts/run-playbook.ts",
+    "generate": "tsx scripts/run-generate-playbook.ts",
     "report": "tsx scripts/run-report.ts",
     "mcp": "tsx scripts/run-mcp.ts",
     "start": "tsx src/server.ts",
     "dev": "tsx watch src/server.ts"
   },
   "dependencies": {
-    "dotenv": "^16.4.0",
     "@anthropic-ai/sdk": "^0.65.0",
     "@firedrill/otel": "workspace:*",
     "@firedrill/shared": "workspace:*",
     "@firedrill/signoz": "workspace:*",
     "@supabase/supabase-js": "^2.45.0",
+    "dotenv": "^16.4.0",
+    "yaml": "^2.9.0",
     "zod": "^3.23.8",
     "zod-to-json-schema": "^3.23.5"
   },

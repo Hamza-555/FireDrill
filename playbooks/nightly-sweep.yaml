@@ -1,0 +1,46 @@
+apiVersion: firedrill/v1
+kind: Playbook
+
+# AI mode: no `steps`, so the planner designs the experiments — but only inside
+# the box this file draws. Use this for exploratory sweeps where you want
+# variety night to night; use an explicit playbook when you need the same
+# experiments every time.
+
+metadata:
+  name: nightly-sweep
+  description: >-
+    Unattended overnight sweep. Picks its own targets from the live topology,
+    excluding anything customer-facing enough to page someone at 3am.
+  owner: platform-sre
+  tags: [nightly, unattended]
+
+spec:
+  targets:
+    services: "*"          # everything recon discovered…
+    exclude:
+      - checkout           # …except the revenue path, by policy
+      - payment
+
+  plan:
+    # Fault types the planner may choose from. Kill-restart is deliberately
+    # absent: unattended and blunt is a bad combination.
+    actions: [latency, errors, cpu-stress]
+    max_experiments: 3
+    focus: >-
+      Prefer entry points and services with real traffic. Favour faults whose
+      absence of an alert would be genuinely surprising.
+
+  execution:
+    mode: sequential
+    stop_on_failure: false
+    cooldown_s: 60
+
+  remediation:
+    # Propose fixes overnight; a human reviews the queue in the morning.
+    propose: true
+    allow: [create_alert, create_dashboard, config_suggestion]
+    require_approval: true
+
+  guardrails:
+    max_total_fault_s: 600
+    max_experiments: 3
