@@ -9,6 +9,7 @@ import "./lib/loadenv"; // must be first — populates env before otel/db evalua
 import { initOtel } from "@firedrill/otel";
 import { db, logEvent } from "./lib/db";
 import { applyRemediation } from "./pipeline/06-remediate";
+import { orchestrateAudit } from "./pipeline/orchestrate";
 
 initOtel("firedrill-agent");
 
@@ -75,8 +76,33 @@ async function reconcileApproved(): Promise<void> {
   for (const r of data) await onApproved(r.id);
 }
 
+// ── One-click Audit orchestration ─────────────────────────────────
+// The web inserts an audit_runs row (status=requested); we run the full spine
+// for it. Fire-and-forget with a guard so Realtime redelivery / boot reconcile
+// can't start the same run twice.
+const auditInFlight = new Set<string>();
+function startAudit(id: string): void {
+  if (auditInFlight.has(id)) return;
+  auditInFlight.add(id);
+  void orchestrateAudit(id).finally(() => auditInFlight.delete(id));
+}
+
+// Catch-up for runs requested while the agent was down (INSERT arrives only as a
+// live event). Same shape as reconcileApproved.
+async function reconcileRequested(): Promise<void> {
+  const { data, error } = await supabase
+    .from("audit_runs")
+    .select("id")
+    .eq("status", "requested");
+  if (error) {
+    console.error("reconcileRequested: query failed:", error.message);
+    return;
+  }
+  for (const r of data ?? []) startAudit(r.id);
+}
+
 const channel = supabase
-  .channel("firedrill-approvals")
+  .channel("firedrill-agent")
   .on(
     "postgres_changes",
     { event: "UPDATE", schema: "public", table: "remediations" },
@@ -85,12 +111,23 @@ const channel = supabase
       if (row.approval_state === "approved") void onApproved(row.id);
     },
   )
+  .on(
+    "postgres_changes",
+    { event: "INSERT", schema: "public", table: "audit_runs" },
+    (payload) => {
+      const row = payload.new as { id: string; status: string };
+      if (row.status === "requested") startAudit(row.id);
+    },
+  )
   .subscribe((status) => {
-    console.log(`agent: remediation-approval subscription ${status}`);
+    console.log(`agent: Realtime subscription ${status}`);
   });
 
-console.log("FireDrill agent running — watching for remediation approvals.");
+console.log(
+  "FireDrill agent running — watching for approvals + one-click audit runs.",
+);
 void reconcileApproved();
+void reconcileRequested();
 
 async function shutdown() {
   await supabase.removeChannel(channel);
