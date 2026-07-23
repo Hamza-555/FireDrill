@@ -63,7 +63,18 @@ export type ExperimentTemplate = z.infer<typeof ExperimentTemplate>;
 // Scaffolding that runs the experiment harness itself — never a target. Killing
 // flagd would disable our own error/latency injection; killing the load
 // generator removes the traffic we observe; telemetry-docs is a static helper.
-export const INFRA_SERVICES = ["flagd", "load-generator", "telemetry-docs"];
+//
+// FireDrill's own services are here too, and this is not paranoia: they emit
+// GenAI telemetry (self-observability), so recon discovers them like any other
+// service. cpu-stressing "firedrill-agent" would throttle the orchestrator
+// mid-run; killing it would abort the audit that ordered the kill.
+export const INFRA_SERVICES = [
+  "flagd",
+  "load-generator",
+  "telemetry-docs",
+  "firedrill-agent",
+  "firedrill-runner",
+];
 
 // ── The catalog ───────────────────────────────────────────────────────
 // One entry per whitelisted action. Service lists mirror the runner's flag
