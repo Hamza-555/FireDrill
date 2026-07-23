@@ -7,6 +7,7 @@
 // Every fault is time-boxed and auto-reverts: cpu-stress restores the prior CPU
 // quota after duration_s, and any still-active fault is reverted on shutdown.
 // A fault can never outlive its window, even if the agent disappears.
+import "./lib/loadenv";
 import { createServer, type IncomingMessage } from "node:http";
 import { initOtel } from "@firedrill/otel";
 import { RunnerRequest, ActionParams } from "@firedrill/shared";
