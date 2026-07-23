@@ -4,6 +4,7 @@ import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
 import { StatusBadge } from "./timeline";
+import { RunAuditButton } from "@/features/audit/RunAuditButton";
 
 interface ExperimentRow {
   id: string;
@@ -39,6 +40,10 @@ export function ExperimentsPage() {
       title="Experiments"
       subtitle="Chaos experiments the agent designed, ran, and audited."
     >
+      <div className="mb-6">
+        <RunAuditButton />
+      </div>
+
       {isLoading && <Note>Loading experiments…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
       {!isLoading && !error && experiments.length === 0 && (

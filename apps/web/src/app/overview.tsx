@@ -4,6 +4,7 @@ import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
 import { StatusBadge } from "@/features/experiments/timeline";
+import { RunAuditButton } from "@/features/audit/RunAuditButton";
 
 interface RecentExperiment {
   id: string;
@@ -104,6 +105,8 @@ export function OverviewPage() {
             <strong>{data.fixesApplied}</strong> fix
             {data.fixesApplied === 1 ? "" : "es"} in SigNoz.
           </p>
+
+          <RunAuditButton />
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Stat to="/services" label="Services" value={data.services} />
