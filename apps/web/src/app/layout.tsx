@@ -8,6 +8,7 @@ const NAV = [
   { to: "/experiments", label: "Experiments" },
   { to: "/services", label: "Services" },
   { to: "/library", label: "Library" },
+  { to: "/playbooks", label: "Playbooks" },
   { to: "/findings", label: "Findings" },
   { to: "/reports", label: "Reports" },
   { to: "/ai-spend", label: "AI Spend" },

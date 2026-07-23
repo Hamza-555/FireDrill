@@ -10,6 +10,7 @@ import { ExperimentsPage } from "@/features/experiments/ExperimentsPage";
 import { ExperimentDetailPage } from "@/features/experiments/ExperimentDetailPage";
 import { ServicesPage } from "@/features/services/ServicesPage";
 import { LibraryPage } from "@/features/library/LibraryPage";
+import { PlaybooksPage } from "@/features/playbooks/PlaybooksPage";
 import { FindingsPage } from "@/features/findings/FindingsPage";
 import { ReportsPage } from "@/features/reports/ReportsPage";
 import { AiSpendPage } from "@/features/ai-spend/AiSpendPage";
@@ -47,6 +48,7 @@ const routeTree = rootRoute.addChildren([
     }),
     child("/services", ServicesPage),
     child("/library", LibraryPage),
+    child("/playbooks", PlaybooksPage),
     child("/findings", FindingsPage),
     child("/reports", ReportsPage),
     child("/ai-spend", AiSpendPage),
