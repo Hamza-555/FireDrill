@@ -15,3 +15,6 @@ pours/
 
 # Local planning / roadmap scratch — not part of the shipped repo.
 project.md
+
+# TypeScript incremental build cache.
+*.tsbuildinfo
