@@ -39,16 +39,21 @@ export async function logEvent(
 
 // Record the cost of one LLM call. Every stage that calls structuredLLM passes
 // the returned usage here, so ai_spend is the ledger behind the spend dashboard
-// and the budget alert. experimentId is null for org-level calls (e.g. report).
+// and the budget alert. experimentId is null for org-level calls (e.g. plan,
+// which designs many experiments in one call); auditRunId is null outside a
+// one-click audit. Both are carried so a run-scoped report can bill exactly the
+// calls that run made — including the org-level ones with no experiment.
 export async function persistSpend(
   orgId: string,
   stage: string,
   usage: LLMUsage,
   experimentId: string | null = null,
+  auditRunId: string | null = null,
 ): Promise<void> {
   const { error } = await db().from("ai_spend").insert({
     org_id: orgId,
     experiment_id: experimentId,
+    audit_run_id: auditRunId,
     stage,
     tokens_in: usage.tokens_in,
     tokens_out: usage.tokens_out,

@@ -20,6 +20,7 @@ import { structuredLLM } from "../lib/anthropic";
 interface ExperimentRow {
   id: string;
   org_id: string;
+  audit_run_id: string | null;
   hypothesis: string;
   action_type: string;
   params: Record<string, unknown>;
@@ -44,7 +45,7 @@ export async function runAudit(experimentId: string): Promise<AuditResult> {
   const { data: exp, error } = await supabase
     .from("experiments")
     .select(
-      "id, org_id, hypothesis, action_type, params, expected_detection, service:services(signoz_service_name)",
+      "id, org_id, audit_run_id, hypothesis, action_type, params, expected_detection, service:services(signoz_service_name)",
     )
     .eq("id", experimentId)
     .single<ExperimentRow>();
@@ -79,7 +80,7 @@ export async function runAudit(experimentId: string): Promise<AuditResult> {
     experimentId,
   });
 
-  await persistSpend(exp.org_id, "05-audit", usage, experimentId);
+  await persistSpend(exp.org_id, "05-audit", usage, experimentId, exp.audit_run_id);
 
   const findingIds: string[] = [];
   for (const f of audit.findings) {

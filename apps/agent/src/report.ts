@@ -8,8 +8,17 @@
 //
 // The headline it's built around — "attacked N times, found M blind spots,
 // fixed them in SigNoz, cost $X" — is the demo's closing artifact.
+//
+// SCOPE: pass an auditRunId and the report describes exactly that one-click
+// audit — its experiments, their findings, the fixes for those findings, the
+// dollars that run spent, and scorecards for the services it actually touched.
+// Without one it renders the all-time view for the org. Everything below flows
+// from the scoped experiment set, so every section agrees with every other:
+// the scorecard numbers add up against the findings printed under them, and the
+// cost is what this run cost — not the org's lifetime bill.
 import { randomBytes } from "node:crypto";
 import { db } from "./lib/db";
+import { scoreFromFindings } from "./score";
 
 export interface GeneratedReport {
   id: string;
@@ -17,13 +26,22 @@ export interface GeneratedReport {
   content_md: string;
 }
 
-interface ServiceRow {
+export interface ReportOptions {
+  // Scope the report to one one-click audit run. Null/omitted = all-time.
+  auditRunId?: string | null;
+}
+
+// A scorecard row, computed from the findings this report lists rather than
+// read off services.* — so a run report scores the run, not all of history.
+interface ScorecardRow {
   name: string;
-  resilience_score: number | null;
-  observability_score: number | null;
+  tested: boolean;
+  resilience_score: number;
+  observability_score: number;
 }
 interface ExperimentRow {
   id: string;
+  service_id: string | null;
   action_type: string;
   status: string;
   created_at: string;
@@ -52,8 +70,12 @@ const SEV_EMOJI: Record<string, string> = {
   low: "⚪",
 };
 
-export async function generateReport(orgId: string): Promise<GeneratedReport> {
+export async function generateReport(
+  orgId: string,
+  opts: ReportOptions = {},
+): Promise<GeneratedReport> {
   const s = db();
+  const auditRunId = opts.auditRunId ?? null;
 
   const { data: org, error: orgErr } = await s
     .from("orgs")
@@ -62,17 +84,27 @@ export async function generateReport(orgId: string): Promise<GeneratedReport> {
     .single<{ name: string }>();
   if (orgErr) throw new Error(`report: load org failed: ${orgErr.message}`);
 
-  const [servicesRes, experimentsRes, spendRes] = await Promise.all([
-    s.from("services").select("name, resilience_score, observability_score").eq("org_id", orgId).order("name"),
-    s
-      .from("experiments")
-      .select("id, action_type, status, created_at, service:services(name)")
-      .eq("org_id", orgId)
-      .order("created_at", { ascending: false }),
-    s.from("ai_spend").select("tokens_in, tokens_out, cost_usd").eq("org_id", orgId),
+  // Both queries are org-scoped for safety, then narrowed to the run when one
+  // is given. Spend carries audit_run_id directly because the plan call bills
+  // to the run but to no single experiment.
+  let expQuery = s
+    .from("experiments")
+    .select("id, service_id, action_type, status, created_at, service:services(name)")
+    .eq("org_id", orgId);
+  let spendQuery = s
+    .from("ai_spend")
+    .select("tokens_in, tokens_out, cost_usd")
+    .eq("org_id", orgId);
+  if (auditRunId) {
+    expQuery = expQuery.eq("audit_run_id", auditRunId);
+    spendQuery = spendQuery.eq("audit_run_id", auditRunId);
+  }
+
+  const [experimentsRes, spendRes] = await Promise.all([
+    expQuery.order("created_at", { ascending: false }),
+    spendQuery,
   ]);
 
-  const services = (servicesRes.data ?? []) as unknown as ServiceRow[];
   const experiments = (experimentsRes.data ?? []) as unknown as ExperimentRow[];
   const expIds = experiments.map((e) => e.id);
 
@@ -100,7 +132,8 @@ export async function generateReport(orgId: string): Promise<GeneratedReport> {
 
   const content_md = renderMarkdown({
     orgName: org.name,
-    services,
+    scoped: auditRunId !== null,
+    scorecards: buildScorecards(experiments, findings, detectByExp),
     experiments,
     findings,
     applied,
@@ -121,12 +154,56 @@ export async function generateReport(orgId: string): Promise<GeneratedReport> {
   const slug = randomBytes(6).toString("hex");
   const { data: inserted, error: insErr } = await s
     .from("reports")
-    .insert({ org_id: orgId, content_md, share_slug: slug })
+    .insert({ org_id: orgId, audit_run_id: auditRunId, content_md, share_slug: slug })
     .select("id")
     .single<{ id: string }>();
   if (insErr) throw new Error(`report: insert failed: ${insErr.message}`);
 
   return { id: inserted.id, slug, content_md };
+}
+
+// Scorecards for the services THIS report covers, scored from the findings THIS
+// report lists. Derived from the scoped experiment set, so services the run
+// never touched simply don't appear (rather than padding the table with "—"),
+// and the numbers reconcile with the findings section below them.
+function buildScorecards(
+  experiments: ExperimentRow[],
+  findings: FindingRow[],
+  detectByExp: Map<string, boolean>,
+): ScorecardRow[] {
+  const names = new Map<string, string>(); // service_id -> display name
+  const expsByService = new Map<string, string[]>();
+  for (const e of experiments) {
+    if (!e.service_id) continue;
+    names.set(e.service_id, e.service?.name ?? "—");
+    const list = expsByService.get(e.service_id);
+    if (list) list.push(e.id);
+    else expsByService.set(e.service_id, [e.id]);
+  }
+
+  const findingsByExp = new Map<string, FindingRow[]>();
+  for (const f of findings) {
+    const list = findingsByExp.get(f.experiment_id);
+    if (list) list.push(f);
+    else findingsByExp.set(f.experiment_id, [f]);
+  }
+
+  const rows: ScorecardRow[] = [];
+  for (const [serviceId, ids] of expsByService) {
+    // "Tested" means observe actually measured at least one of its experiments;
+    // a service whose only experiment failed to run isn't scored at 100.
+    const tested = ids.some((id) => detectByExp.has(id));
+    const svcFindings = ids.flatMap((id) => findingsByExp.get(id) ?? []);
+    const b = scoreFromFindings(svcFindings);
+    rows.push({
+      name: names.get(serviceId) ?? "—",
+      tested,
+      resilience_score: b.resilience_score,
+      observability_score: b.observability_score,
+    });
+  }
+
+  return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // Map experimentId -> detected?  fired wins over missed if both present.
@@ -150,7 +227,8 @@ async function detectionByExperiment(
 // ── Markdown rendering (deterministic) ──────────────────────────────
 interface RenderInput {
   orgName: string;
-  services: ServiceRow[];
+  scoped: boolean;
+  scorecards: ScorecardRow[];
   experiments: ExperimentRow[];
   findings: FindingRow[];
   applied: RemediationRow[];
@@ -176,6 +254,15 @@ function renderMarkdown(d: RenderInput): string {
   p(`# FireDrill Resilience Report`);
   p(`## ${d.orgName}`);
   p(`_Generated ${new Date().toUTCString()}_`);
+  p();
+  // State the scope up front — a run report and an all-time report look alike
+  // otherwise, and the numbers below mean different things.
+  p(
+    d.scoped
+      ? `**Scope:** one audit run — the ${stats.experiments} experiment${plural(stats.experiments)} ` +
+          `below, and only those. Costs and scores describe this run.`
+      : `**Scope:** all-time — every experiment FireDrill has run for this organization.`,
+  );
   p();
   p(
     `FireDrill autonomously attacked **${d.orgName}**'s infrastructure, audited ` +
@@ -210,17 +297,23 @@ function renderMarkdown(d: RenderInput): string {
   // Service scorecards
   p(`## Service scorecards`);
   p();
-  if (d.services.length) {
+  if (d.scorecards.length) {
     p(table(
       ["Service", "Resilience", "Observability"],
-      d.services.map((sv) => [
+      d.scorecards.map((sv) => [
         sv.name,
-        score(sv.resilience_score),
-        score(sv.observability_score),
+        sv.tested ? score(sv.resilience_score) : "—",
+        sv.tested ? score(sv.observability_score) : "—",
       ]),
     ));
+    p();
+    p(
+      `_Scored from the findings below: 100 − severity weight per gap ` +
+        `(critical 40, high 25, medium 12, low 5). "—" means no experiment on ` +
+        `that service reached measurement._`,
+    );
   } else {
-    p(`_No services discovered yet — run recon._`);
+    p(`_No services were exercised${d.scoped ? " by this run" : " yet — run recon"}._`);
   }
   p();
 
