@@ -13,8 +13,13 @@ const { db } = await import("../src/lib/db");
 const { runObserve } = await import("../src/pipeline/04-observe");
 
 const supabase = db();
-const noWait = process.argv.includes("--nowait");
-let experimentId = process.argv.find((a) => a !== "--nowait" && a.includes("-") && a.length > 20);
+// Only real CLI args — argv[0]/[1] are node + this script path, and the script
+// path ("…run-observe.ts") also has a hyphen and length > 20, which the old
+// heuristic mistook for an experiment id. Match a proper UUID instead.
+const args = process.argv.slice(2);
+const noWait = args.includes("--nowait");
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let experimentId = args.find((a) => UUID.test(a));
 
 if (!experimentId) {
   const { data, error } = await supabase
