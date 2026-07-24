@@ -113,12 +113,24 @@ export const ObservationFacts = z.object({
     p99_latency_ms_before: z.number(),
     p99_latency_ms_during: z.number(),
     error_log_count_during: z.number().int(),
+    // Raw counts behind the rates. "0.0% -> 0.0%" is ambiguous (no errors? no
+    // traffic?); "31 requests, 3 error spans" is a fact the audit can reason
+    // about and the remediation can size a threshold from.
+    request_count_before: z.number().int().default(0),
+    request_count_during: z.number().int().default(0),
+    error_count_before: z.number().int().default(0),
+    error_count_during: z.number().int().default(0),
   }),
   detection: z.object({
     alert_fired: z.boolean(),
     alert_name: z.string().nullable(),
     time_to_detect_s: z.number().nullable(),
     matched_expected_alert: z.boolean(),
+    // Does the EXPECTED rule exist in SigNoz at all? Distinguishes "missing
+    // coverage" (create the alert) from "broken coverage" (the rule exists but
+    // its condition cannot see this fault — proposing it again is useless).
+    // null = no expected alert named, or existence could not be determined.
+    expected_alert_exists: z.boolean().nullable().default(null),
   }),
 });
 export type ObservationFacts = z.infer<typeof ObservationFacts>;

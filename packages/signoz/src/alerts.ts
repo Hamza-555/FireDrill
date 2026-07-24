@@ -127,6 +127,29 @@ function buildQuery(payload: CreateAlertPayload): {
         },
         target: payload.threshold * 1_000_000, // ms -> ns
       };
+    case "error_count":
+      // Error SPANS, not error logs. hasError is set by every OTel SDK when a
+      // span fails, so this works for any instrumented service regardless of
+      // its logging practices — some services log failures at WARN, which the
+      // logs-based alert below can never see. Same signal 04-observe measures.
+      //
+      // NOTE: the error condition must live in the FILTER, not a countIf()
+      // aggregation. POST /api/v1/rules happily STORES countIf(hasError=true),
+      // but the rule evaluation engine rejects it ("Invalid function: countif")
+      // and the rule silently never fires — verified live. count() + filter is
+      // accepted by both query_range and the evaluator.
+      return {
+        alertType: "TRACES_BASED_ALERT",
+        spec: {
+          name: "A",
+          signal: "traces",
+          stepInterval: 60,
+          disabled: false,
+          aggregations: [{ expression: "count()" }],
+          filter: { expression: `serviceName = '${svc}' AND hasError = true` },
+        },
+        target: payload.threshold,
+      };
     case "error_log_count":
       return {
         alertType: "LOGS_BASED_ALERT",
@@ -153,12 +176,25 @@ function buildQuery(payload: CreateAlertPayload): {
 export interface CreatedAlert {
   id: string;
   name: string;
+  /** True when a rule with this name already existed and no new rule was made. */
+  alreadyExisted?: boolean;
 }
 
 export async function createAlertRule(
   payload: CreateAlertPayload,
   channel = DEFAULT_CHANNEL,
 ): Promise<CreatedAlert> {
+  // Idempotent by name: SigNoz happily creates rules with duplicate names, and
+  // re-applying a remediation (or two drills proposing the same fix) piled up
+  // identical rules in practice. Same name = same intent — return the existing
+  // rule instead of minting a twin.
+  const existing = (await listAlertRules().catch(() => [])).find(
+    (r) => r.name === payload.alert_name,
+  );
+  if (existing) {
+    return { id: existing.id, name: existing.name, alreadyExisted: true };
+  }
+
   await ensureNotificationChannel(channel);
   const { alertType, spec, target } = buildQuery(payload);
 
