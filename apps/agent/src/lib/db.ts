@@ -37,6 +37,23 @@ export async function logEvent(
   if (error) throw new Error(`logEvent(${type}) failed: ${error.message}`);
 }
 
+// Close out an experiment once its audit (and any remediation proposal) is done.
+// Nothing else sets the terminal state: 03/04/05 advance status to running →
+// observing → auditing, but the last stage left it at "auditing" forever, so the
+// UI showed every finished experiment as still in flight. Sets the status and
+// emits the `completed` timeline event that ends the live timeline.
+export async function completeExperiment(experimentId: string): Promise<void> {
+  const endedAt = new Date().toISOString();
+  const { error } = await db()
+    .from("experiments")
+    .update({ status: "completed", ended_at: endedAt })
+    .eq("id", experimentId);
+  if (error) {
+    throw new Error(`completeExperiment failed: ${error.message}`);
+  }
+  await logEvent(experimentId, "completed", { ended_at: endedAt });
+}
+
 // Record the cost of one LLM call. Every stage that calls structuredLLM passes
 // the returned usage here, so ai_spend is the ledger behind the spend dashboard
 // and the budget alert. experimentId is null for org-level calls (e.g. plan,

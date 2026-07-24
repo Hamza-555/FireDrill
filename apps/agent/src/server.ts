@@ -7,7 +7,7 @@
 // scripts/ runners; this process is what makes approvals actionable.
 import "./lib/loadenv"; // must be first — populates env before otel/db evaluate
 import { initOtel } from "@firedrill/otel";
-import { db, logEvent } from "./lib/db";
+import { db } from "./lib/db";
 import { applyRemediation } from "./pipeline/06-remediate";
 import { orchestrateAudit } from "./pipeline/orchestrate";
 
@@ -23,28 +23,16 @@ async function onApproved(remediationId: string): Promise<void> {
   if (inFlight.has(remediationId)) return;
   inFlight.add(remediationId);
   try {
-    // Resolve the experiment for the timeline 'approval' event.
     const { data: rem } = await supabase
       .from("remediations")
-      .select("approval_state, approved_by, finding:findings(experiment_id)")
+      .select("approval_state")
       .eq("id", remediationId)
-      .single<{
-        approval_state: string;
-        approved_by: string | null;
-        finding: { experiment_id: string } | null;
-      }>();
+      .single<{ approval_state: string }>();
     if (!rem || rem.approval_state !== "approved") return;
 
-    const experimentId = rem.finding?.experiment_id;
-    if (experimentId) {
-      await logEvent(
-        experimentId,
-        "approval",
-        { remediation_id: remediationId },
-        rem.approved_by ?? "operator",
-      );
-    }
-
+    // The timeline "approval" event is written inside applyRemediation, by
+    // whichever caller wins the atomic applied_at claim — writing it here
+    // doubled it whenever two agent processes or a Realtime redelivery raced.
     console.log(`applying approved remediation ${remediationId}…`);
     const { ok, result } = await applyRemediation(remediationId);
     console.log(`  -> ${ok ? "applied" : "FAILED"}: ${JSON.stringify(result)}`);

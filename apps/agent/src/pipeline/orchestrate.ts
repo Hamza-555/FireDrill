@@ -13,7 +13,7 @@
 // The stages already write experiment_events, so the web tells the live-timeline
 // story off the first experiment. Applying the proposed fixes stays a separate
 // human step (RemediationsPanel) — this orchestrates through PROPOSE, not apply.
-import { db } from "../lib/db";
+import { db, completeExperiment } from "../lib/db";
 import { runRecon } from "./01-recon";
 import { runPlan } from "./02-plan";
 import { runExecute } from "./03-execute";
@@ -53,8 +53,26 @@ export async function orchestrateAudit(auditRunId: string): Promise<void> {
     console.error(`orchestrateAudit: load run failed: ${error?.message}`);
     return;
   }
-  // Guard against Realtime redelivery / boot reconcile racing a live insert.
+  // Fast path: already handled (or in progress) — don't even attempt the claim.
   if (run.status !== "requested") return;
+
+  // Atomically CLAIM the run. Only the agent whose UPDATE matches status
+  // 'requested' proceeds; a second agent — or a redelivered Realtime event —
+  // matches zero rows and bails. The in-memory auditInFlight guard in server.ts
+  // only dedupes within one process, so without this, two agents running at once
+  // (a common mistake — two terminals) each run the WHOLE pipeline for one
+  // request, producing duplicate experiments, findings, and applied fixes.
+  const { data: claimed } = await supabase
+    .from("audit_runs")
+    .update({ status: "running", stage: "recon", updated_at: new Date().toISOString() })
+    .eq("id", auditRunId)
+    .eq("status", "requested")
+    .select("id")
+    .maybeSingle();
+  if (!claimed) {
+    console.log(`orchestrateAudit: ${auditRunId} already claimed by another agent — skipping`);
+    return;
+  }
 
   const stage = (s: AuditRunStageT) => setRun(auditRunId, { stage: s });
 
@@ -81,7 +99,7 @@ export async function orchestrateAudit(auditRunId: string): Promise<void> {
   const shouldRemediate = playbook?.spec.remediation.propose ?? true;
 
   try {
-    await setRun(auditRunId, { status: "running", stage: "recon" });
+    // status/stage already set to running/recon by the atomic claim above.
     await runRecon(run.org_id, 30);
 
     await stage("plan");
@@ -118,13 +136,18 @@ export async function orchestrateAudit(auditRunId: string): Promise<void> {
         await stage("observe");
         await runObserve(experimentId, {});
         await stage("audit");
-        await runAudit(experimentId);
-        if (shouldRemediate) {
+        const auditResult = await runAudit(experimentId);
+        // A clean bill of health produces no findings — and runRemediate on an
+        // empty findings list throws. Nothing to fix means skip, not fail.
+        if (shouldRemediate && auditResult.findingIds.length > 0) {
           await stage("remediate");
           await runRemediate(experimentId, {
             allow: playbook?.spec.remediation.allow,
           });
         }
+        // Mark it done: status → completed + a `completed` timeline event, so
+        // the UI stops showing a finished experiment as still auditing.
+        await completeExperiment(experimentId);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         failures.push(`experiment ${i + 1}/${experimentIds.length}: ${message}`);
