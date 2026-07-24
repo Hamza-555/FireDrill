@@ -20,7 +20,7 @@ import {
   type RemediateOutput as RemediateOutputT,
 } from "@firedrill/shared";
 import type { RemediationAction as RemediationActionT } from "@firedrill/shared";
-import { createAlertRule, createDashboard } from "@firedrill/signoz";
+import { createAlertRule, createDashboard, listAlertRules } from "@firedrill/signoz";
 import type { LLMUsage } from "@firedrill/otel";
 import { db, logEvent, persistSpend } from "../lib/db";
 import { structuredLLM } from "../lib/anthropic";
@@ -36,6 +36,8 @@ interface FindingRow {
 interface ExperimentRow {
   org_id: string;
   audit_run_id: string | null;
+  params: Record<string, unknown>;
+  expected_detection: Record<string, unknown>;
   service: { signoz_service_name: string } | null;
 }
 
@@ -62,7 +64,9 @@ export async function runRemediate(
 
   const { data: exp, error: expErr } = await supabase
     .from("experiments")
-    .select("org_id, audit_run_id, service:services(signoz_service_name)")
+    .select(
+      "org_id, audit_run_id, params, expected_detection, service:services(signoz_service_name)",
+    )
     .eq("id", experimentId)
     .single<ExperimentRow>();
   if (expErr) throw new Error(`remediate: load experiment failed: ${expErr.message}`);
@@ -79,13 +83,56 @@ export async function runRemediate(
 
   const serviceName = exp.service?.signoz_service_name ?? "unknown";
 
+  // What the observation actually measured — thresholds are sized from these
+  // numbers, not guessed. Read back off the timeline like 05-audit does.
+  const { data: impactEvents } = await supabase
+    .from("experiment_events")
+    .select("body")
+    .eq("experiment_id", experimentId)
+    .eq("type", "impact_observed")
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const impact =
+    (impactEvents?.[0]?.body as { impact?: Record<string, unknown> } | undefined)
+      ?.impact ?? null;
+
+  // Detection outcome. Without it the expectation line below claimed "did not
+  // fire" purely because the rule EXISTED — observed live: the model dutifully
+  // proposed "fixing" an alert that had fired, as expected, minutes earlier.
+  const { data: detectionEvents } = await supabase
+    .from("experiment_events")
+    .select("type, body")
+    .eq("experiment_id", experimentId)
+    .in("type", ["alert_fired", "alert_missed"])
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const detectionEvent = detectionEvents?.[0] ?? null;
+  const alertFired = detectionEvent?.type === "alert_fired";
+  const timeToDetectS =
+    (detectionEvent?.body as { time_to_detect_s?: number } | undefined)
+      ?.time_to_detect_s ?? null;
+
+  // What already exists in SigNoz. Without this the model re-proposes the alert
+  // that was created last run — the "same fix over and over" loop.
+  const existingRules = await listAlertRules().catch(() => []);
+  const existingNames = new Set(existingRules.map((r) => r.name));
+
+  const durationS = Number(exp.params?.duration_s) || null;
+
   const { value: remediations, usage } = await structuredLLM({
     stage: "06-remediate",
     schema: RemediateOutput,
     toolName: "submit_remediations",
     toolDescription: "Submit the fixes to propose for these findings.",
     system: systemPrompt(serviceName),
-    user: buildUserPrompt(serviceName, findings as FindingRow[]),
+    user: buildUserPrompt(serviceName, findings as FindingRow[], {
+      impact,
+      durationS,
+      expected: exp.expected_detection,
+      existingRuleNames: [...existingNames],
+      alertFired,
+      timeToDetectS,
+    }),
     maxTokens: 2048,
     experimentId,
   });
@@ -102,6 +149,22 @@ export async function runRemediate(
         `remediate: "${r.action_type}" not permitted by the playbook — dropped`,
       );
       continue;
+    }
+    // Backstop for the prompt's "don't re-propose what exists" rule: a
+    // create_alert whose name is already a rule in SigNoz is a no-op fix —
+    // approving it would just idempotently return the existing rule. Drop it
+    // so a re-run after remediation stops proposing last run's fix again.
+    if (r.action_type === "create_alert") {
+      const name = (r.payload as { alert_name?: string }).alert_name;
+      if (name && existingNames.has(name)) {
+        console.warn(
+          `remediate: alert "${name}" already exists in SigNoz — proposal dropped`,
+        );
+        continue;
+      }
+      // Rescale count thresholds from the observation window to the alert's
+      // evaluation window. Non-negotiable correctness step, not a nicety.
+      retargetCountThreshold(r.payload as Record<string, unknown>, impact, durationS);
     }
     const { data: inserted, error: insErr } = await supabase
       .from("remediations")
@@ -133,6 +196,7 @@ interface RemediationRow {
   action_type: string;
   payload: Record<string, unknown>;
   approval_state: string;
+  approved_by: string | null;
   finding: {
     experiment_id: string;
     experiment: { org_id: string } | null;
@@ -147,7 +211,7 @@ export async function applyRemediation(
   const { data: rem, error } = await supabase
     .from("remediations")
     .select(
-      "id, action_type, payload, approval_state, finding:findings(experiment_id, experiment:experiments(org_id))",
+      "id, action_type, payload, approval_state, approved_by, finding:findings(experiment_id, experiment:experiments(org_id))",
     )
     .eq("id", remediationId)
     .single<RemediationRow>();
@@ -160,7 +224,41 @@ export async function applyRemediation(
     );
   }
 
+  // Atomically CLAIM the apply by stamping applied_at while it is still null.
+  // Two agents both receive the approval Realtime event and would each create
+  // the alert/dashboard in SigNoz; this guard lets exactly one win — the other's
+  // guarded UPDATE matches zero rows and it bails. Without it, an approved fix is
+  // created twice (duplicate alerts, duplicate "applied" events).
+  const { data: claim } = await supabase
+    .from("remediations")
+    .update({ applied_at: new Date().toISOString() })
+    .eq("id", remediationId)
+    .eq("approval_state", "approved")
+    .is("applied_at", null)
+    .select("id")
+    .maybeSingle();
+  if (!claim) {
+    return {
+      ok: false,
+      result: { skipped: "already claimed by another agent" },
+    };
+  }
+
   const experimentId = rem.finding?.experiment_id ?? null;
+
+  // The claim winner — and ONLY the claim winner — writes the timeline
+  // "approval" event. Writing it from the Realtime handler doubled it whenever
+  // two agent processes (or a redelivered event) raced: both passed a
+  // check-then-insert dedupe before either had inserted. The claim above is
+  // already atomic, so hanging the event off it makes exactly-once free.
+  if (experimentId) {
+    await logEvent(
+      experimentId,
+      "approval",
+      { remediation_id: remediationId },
+      rem.approved_by ?? "operator",
+    );
+  }
 
   try {
     const payload = RemediationPayload.parse(rem.payload);
@@ -169,7 +267,11 @@ export async function applyRemediation(
     switch (payload.action) {
       case "create_alert": {
         const created = await createAlertRule(payload as CreateAlertPayload);
-        result = { signoz_rule_id: created.id, alert_name: created.name };
+        result = {
+          signoz_rule_id: created.id,
+          alert_name: created.name,
+          ...(created.alreadyExisted ? { already_existed: true } : {}),
+        };
         break;
       }
       case "create_dashboard": {
@@ -224,6 +326,62 @@ export async function applyRemediation(
   }
 }
 
+// Count metrics are totals over a window, so a threshold is only meaningful
+// relative to the window it is evaluated over. The observation measured N
+// errors across the whole fault (duration_s, e.g. 180s), but the alert
+// evaluates over eval_window_s (60s) — so a threshold read off the total is
+// duration/eval times too high and the rule can never fire. Observed live:
+// 14 errors over 180s produced per-minute counts of 4,4,4,2 against a
+// threshold of >5, which breached in 0 of 4 windows.
+//
+// Rescale to the eval window and place the threshold between the baseline and
+// the fault so it fires on this fault without firing on normal traffic.
+// Gauges (p99 latency) are NOT rescaled — they don't accumulate.
+const COUNT_METRICS = new Set(["error_count", "error_log_count"]);
+
+function retargetCountThreshold(
+  payload: Record<string, unknown>,
+  impact: Record<string, unknown> | null,
+  durationS: number | null,
+): void {
+  const metric = String(payload.metric ?? "");
+  if (!COUNT_METRICS.has(metric) || !impact || !durationS) return;
+
+  const evalWindowS = Number(payload.eval_window_s) || 60;
+  const during = Number(
+    metric === "error_count"
+      ? impact.error_count_during
+      : impact.error_log_count_during,
+  );
+  const before = Number(metric === "error_count" ? impact.error_count_before : 0);
+  if (!Number.isFinite(during) || during <= 0) return;
+
+  const scale = evalWindowS / durationS;
+  const perWindowDuring = during * scale;
+  const perWindowBefore = Number.isFinite(before) ? before * scale : 0;
+
+  // A QUARTER of the fault rate — not half. Fault volume tracks traffic, and
+  // traffic on a quiet service swings 2x between runs: observed live, a rule
+  // sized to >4 off an 8.7/min run then met a 4/min run whose windows of
+  // exactly 4 never breached it. Quarter absorbs that variance. Floors: at
+  // least 1 (never a zero threshold), at least double the baseline (false
+  // positives), and always below the fault rate itself (must actually fire).
+  let target = Math.max(
+    1,
+    Math.ceil(perWindowBefore * 2),
+    Math.floor(perWindowDuring / 4),
+  );
+  if (target >= perWindowDuring) target = Math.max(0, Math.ceil(perWindowDuring) - 1);
+
+  const original = Number(payload.threshold);
+  if (original === target) return;
+  payload.threshold = target;
+  console.warn(
+    `remediate: rescaled ${metric} threshold ${original} -> ${target} ` +
+      `(${during} over ${durationS}s ≈ ${perWindowDuring.toFixed(1)} per ${evalWindowS}s window)`,
+  );
+}
+
 function pickPrimaryFinding(findings: FindingRow[]): FindingRow {
   const order = { critical: 0, high: 1, medium: 2, low: 3 } as Record<string, number>;
   const obs = findings
@@ -250,10 +408,30 @@ function systemPrompt(serviceName: string): string {
   return `You are FireDrill's remediation planner. For each finding — especially
 observability gaps where no alert fired — propose a concrete fix.
 
-Prefer create_alert for observability gaps. The alert payload must use one of
-these supported metrics: "p99_latency_ms" (traces) or "error_log_count" (logs).
-Choose a threshold that would have caught the fault we just saw but won't fire
-in normal operation. Set service_name to "${serviceName}".
+Prefer create_alert for observability gaps. Supported alert metrics:
+- "error_count" (traces): count of error spans in the window. PREFER this for
+  error/availability faults — every OpenTelemetry SDK marks failed spans, so it
+  works for any instrumented service no matter how it logs.
+- "p99_latency_ms" (traces): for latency faults.
+- "error_log_count" (logs, ERROR/FATAL severity only): use ONLY if the measured
+  facts show error logs actually appeared during the fault — many services log
+  failures at WARN, which this alert can never see.
+
+Threshold sizing: COUNT metrics (error_count, error_log_count) are evaluated
+over ONE eval_window_s window, NOT over the whole fault. The request gives you
+the per-window rate — size the threshold against THAT number, never against the
+fault total, or the rule can never fire. Set it to about a QUARTER of the
+per-window fault rate (traffic varies 2x run to run on quiet services), at
+least 1, and clearly above the baseline. Use eval_window_s of 60.
+
+Rules that ALREADY EXIST are listed in the request. NEVER propose a
+create_alert with one of those names. If the expected alert exists but stayed
+silent, its condition cannot see this fault — propose a differently-named alert
+on a signal that measurably moved, or a config_suggestion explaining precisely
+how to fix the existing rule. If the drill expected an alert by name and no
+such rule exists, use EXACTLY that name so the next run's expectation matches.
+
+Set service_name to "${serviceName}".
 
 Use create_dashboard when the gap is one of *visibility* — the signals existed
 but no one was watching them — to stand up a focused board for this service.
@@ -266,15 +444,72 @@ Use config_suggestion for resilience gaps you can't fix by adding monitoring
 (e.g. "add a timeout + retry to this dependency").
 
 Be terse: propose AT MOST 2 fixes total and keep each rationale to one short
-sentence. No preamble.`;
+sentence. No preamble. Proposing NOTHING is a valid answer — when detection
+worked and the remaining findings are minor, an empty list beats a filler fix.`;
 }
 
-function buildUserPrompt(serviceName: string, findings: FindingRow[]): string {
+interface PromptContext {
+  impact: Record<string, unknown> | null;
+  durationS: number | null;
+  expected: Record<string, unknown>;
+  existingRuleNames: string[];
+  alertFired: boolean;
+  timeToDetectS: number | null;
+}
+
+function buildUserPrompt(
+  serviceName: string,
+  findings: FindingRow[],
+  ctx: PromptContext,
+): string {
   const lines = findings
     .map(
       (f, i) =>
         `[${i + 1}] (${f.severity}) ${f.kind} — ${f.title}\n    ${f.explanation_md.split("\n")[0]}`,
     )
     .join("\n");
-  return `Service under test: ${serviceName}\n\nFindings:\n${lines}\n\nPropose fixes.`;
+
+  const i = (ctx.impact ?? {}) as Record<string, any>;
+  const perMin = (v: unknown) =>
+    ctx.durationS && Number.isFinite(Number(v))
+      ? (Number(v) * (60 / ctx.durationS)).toFixed(1)
+      : "?";
+  const measured = ctx.impact
+    ? `Measured during the ${ctx.durationS ?? "?"}s fault (vs. equal window before):
+  requests:    ${i.request_count_before ?? "?"} -> ${i.request_count_during ?? "?"}
+  error spans: ${i.error_count_before ?? "?"} -> ${i.error_count_during ?? "?"} (total over the whole fault)
+  p99 latency: ${i.p99_latency_ms_before ?? "?"}ms -> ${i.p99_latency_ms_during ?? "?"}ms
+  error logs (ERROR/FATAL): ${i.error_log_count_during ?? "?"} (total)
+
+PER 60s EVAL WINDOW — size count thresholds against these, not the totals:
+  error spans: ${perMin(i.error_count_before)} -> ${perMin(i.error_count_during)} per 60s
+  error logs:  ${perMin(i.error_log_count_during)} per 60s`
+    : "No measured impact facts available.";
+
+  const expectedName = ctx.expected?.expected_alert_name;
+  const expectation = ctx.alertFired
+    ? `DETECTION WORKED: the alert fired${ctx.timeToDetectS != null ? ` in ${ctx.timeToDetectS}s` : ""}. Do NOT propose creating, fixing, or tuning any alert — the monitoring for this fault is healthy. Only address other findings (resilience, instrumentation), or propose nothing.`
+    : expectedName
+      ? ctx.existingRuleNames.includes(String(expectedName))
+        ? `The drill expected alert "${expectedName}" — it EXISTS but did not fire. Do not propose that name again.`
+        : `The drill expected alert "${expectedName}" — it DOES NOT exist. If you propose a create_alert for this gap, name it exactly "${expectedName}".`
+      : "The drill named no specific expected alert.";
+
+  const rules = ctx.existingRuleNames.length
+    ? ctx.existingRuleNames.map((n) => `  - ${n}`).join("\n")
+    : "  (none)";
+
+  return `Service under test: ${serviceName}
+
+Findings:
+${lines}
+
+${measured}
+
+${expectation}
+
+Alert rules that ALREADY EXIST in SigNoz (never propose these names):
+${rules}
+
+Propose fixes.`;
 }

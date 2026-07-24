@@ -147,6 +147,18 @@ If the fault caused clear impact but no alert fired, that is at least a HIGH
 observability_gap — it is the core thing we look for. If the system shrugged off
 the fault and monitoring caught it, say so and produce few or no findings.
 
+When no alert fired, the facts tell you WHICH failure it was — name it:
+- expected rule DOES NOT EXIST in SigNoz -> missing coverage; the fix is to
+  create the alert.
+- expected rule EXISTS but never fired -> broken coverage; its condition cannot
+  see this fault (wrong signal, wrong severity filter, threshold too high).
+  Never claim "no alert existed" in this case — say the rule exists and why it
+  likely stayed silent, citing the measured numbers.
+
+Read the raw counts, not just the rates: "0 of 4 requests failed" is weak
+evidence of anything, while "0 errors across 300 requests during a 50%%
+error-injection" means the fault likely never reached the service.
+
 Be terse: produce AT MOST 2 findings, keep each title under ~8 words and each
 explanation to 1-2 sentences. Prefer a few sharp findings over many weak ones.`;
 
@@ -163,14 +175,27 @@ function buildUserPrompt(exp: ExperimentRow, facts: Facts): string {
   expected alert: ${ed.should_alert ? `${ed.expected_alert_name ?? "(unnamed)"} within ${ed.max_time_to_detect_s}s` : "none expected"}
 
 Measured impact
+  requests:    ${num(i.request_count_before)} -> ${num(i.request_count_during)}
+  error spans: ${num(i.error_count_before)} -> ${num(i.error_count_during)}
   error rate:  ${pct(i.error_rate_before)} -> ${pct(i.error_rate_during)}
   p99 latency: ${num(i.p99_latency_ms_before)}ms -> ${num(i.p99_latency_ms_during)}ms
-  error logs during: ${i.error_log_count_during ?? 0}
+  error logs (ERROR/FATAL severity) during: ${i.error_log_count_during ?? 0}
 
 Detection
   alert fired: ${facts.detection.alert_fired ? `YES — ${d.alert_name ?? "?"} in ${d.time_to_detect_s ?? "?"}s (matched expected: ${d.matched_expected_alert ?? false})` : "NO alert fired"}
+  expected rule in SigNoz: ${describeRuleExistence(d.expected_alert_exists, ed.expected_alert_name)}
 
 Produce the findings.`;
+}
+
+function describeRuleExistence(
+  exists: unknown,
+  name: unknown,
+): string {
+  if (!name) return "no specific rule was expected";
+  if (exists === true) return `"${name}" EXISTS but did not fire`;
+  if (exists === false) return `"${name}" DOES NOT EXIST`;
+  return `"${name}" — existence unknown`;
 }
 
 function num(v: unknown): string {
