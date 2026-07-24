@@ -1,0 +1,150 @@
+/**
+ * Every "what does this state mean" decision in one file.
+ *
+ * The color contract (see index.css): violet is the agent thinking, ember is
+ * chaos being injected, amber is a warning, green is good, red is bad. That
+ * mapping is why `running` is ember and `auditing` is violet — at a glance you
+ * can tell whether FireDrill is currently breaking something or reasoning
+ * about it, which is the single most useful thing to know during a demo.
+ */
+
+/** Translucent version of a token, for pill backgrounds and borders. */
+function tint(color: string, pct: number): string {
+  return `color-mix(in oklch, ${color} ${pct}%, transparent)`;
+}
+
+interface Tone {
+  label: string;
+  color: string;
+  /** Live states breathe; terminal states sit still. */
+  live?: boolean;
+}
+
+// ── Experiment status ─────────────────────────────────────────────────────
+
+const STATUS: Record<string, Tone> = {
+  planned: { label: "Planned", color: "var(--color-faint)" },
+  running: { label: "Injecting", color: "var(--color-ember)", live: true },
+  observing: { label: "Observing", color: "var(--color-info)", live: true },
+  auditing: { label: "Auditing", color: "var(--color-accent-hi)", live: true },
+  completed: { label: "Completed", color: "var(--color-ok)" },
+  failed: { label: "Failed", color: "var(--color-danger)" },
+  aborted: { label: "Aborted", color: "var(--color-danger)" },
+};
+
+// ── Finding severity ──────────────────────────────────────────────────────
+
+const SEVERITY: Record<string, Tone> = {
+  critical: { label: "Critical", color: "var(--color-danger)" },
+  high: { label: "High", color: "var(--color-ember)" },
+  medium: { label: "Medium", color: "var(--color-warn)" },
+  low: { label: "Low", color: "var(--color-faint)" },
+};
+
+// ── Remediation approval state ────────────────────────────────────────────
+
+const APPROVAL: Record<string, Tone> = {
+  pending: { label: "Awaiting approval", color: "var(--color-warn)" },
+  approved: { label: "Applying", color: "var(--color-accent-hi)", live: true },
+  applied: { label: "Live in SigNoz", color: "var(--color-ok)" },
+  failed: { label: "Failed", color: "var(--color-danger)" },
+  rejected: { label: "Rejected", color: "var(--color-faint)" },
+};
+
+// ── Audit run stage ───────────────────────────────────────────────────────
+// One color per pipeline stage, so a run in flight reads as a sequence of
+// distinct actors rather than one undifferentiated "loading".
+
+export const STAGE: Record<string, Tone> = {
+  recon: { label: "Mapping topology", color: "var(--color-accent-2)", live: true },
+  plan: { label: "Designing experiments", color: "var(--color-accent-hi)", live: true },
+  execute: { label: "Injecting fault", color: "var(--color-ember)", live: true },
+  observe: { label: "Watching for impact", color: "var(--color-info)", live: true },
+  audit: { label: "Auditing detection", color: "var(--color-accent-hi)", live: true },
+  remediate: { label: "Proposing fixes", color: "var(--color-ok)", live: true },
+  score: { label: "Scoring", color: "var(--color-warn)", live: true },
+  report: { label: "Writing report", color: "var(--color-fg)", live: true },
+  done: { label: "Done", color: "var(--color-ok)" },
+};
+
+const UNKNOWN: Tone = { label: "—", color: "var(--color-faint)" };
+
+// ── The pill ──────────────────────────────────────────────────────────────
+
+function Pill({
+  tone,
+  raw,
+  size = "md",
+}: {
+  tone: Tone;
+  /** Fallback label when the state isn't one we know. */
+  raw?: string;
+  size?: "sm" | "md";
+}) {
+  const pad = size === "sm" ? "px-2 py-0.5 text-[0.7rem]" : "px-2.5 py-1 text-xs";
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border font-medium ${pad}`}
+      style={{
+        color: tone.color,
+        borderColor: tint(tone.color, 28),
+        background: tint(tone.color, 12),
+      }}
+    >
+      <span
+        aria-hidden
+        className={`h-1.5 w-1.5 rounded-full ${tone.live ? "fd-breathe" : ""}`}
+        style={{
+          background: tone.color,
+          boxShadow: `0 0 8px ${tint(tone.color, 90)}`,
+        }}
+      />
+      {tone.label === "—" && raw ? raw : tone.label}
+    </span>
+  );
+}
+
+export function StatusPill({
+  status,
+  size,
+}: {
+  status: string;
+  size?: "sm" | "md";
+}) {
+  return <Pill tone={STATUS[status] ?? UNKNOWN} raw={status} size={size} />;
+}
+
+export function SeverityPill({
+  severity,
+  size,
+}: {
+  severity: string;
+  size?: "sm" | "md";
+}) {
+  return <Pill tone={SEVERITY[severity] ?? UNKNOWN} raw={severity} size={size} />;
+}
+
+export function ApprovalPill({
+  state,
+  size,
+}: {
+  state: string;
+  size?: "sm" | "md";
+}) {
+  return <Pill tone={APPROVAL[state] ?? UNKNOWN} raw={state} size={size} />;
+}
+
+export function StagePill({ stage, size }: { stage: string; size?: "sm" | "md" }) {
+  return <Pill tone={STAGE[stage] ?? UNKNOWN} raw={stage} size={size} />;
+}
+
+/** Human label for a stage, for prose ("Injecting fault (2/6)"). */
+export function stageLabel(stage: string | null | undefined): string {
+  if (!stage) return "Starting";
+  return STAGE[stage]?.label ?? stage;
+}
+
+export function stageColor(stage: string | null | undefined): string {
+  if (!stage) return "var(--color-accent-hi)";
+  return STAGE[stage]?.color ?? "var(--color-accent-hi)";
+}

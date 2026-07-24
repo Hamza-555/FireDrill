@@ -1,20 +1,50 @@
 @import "tailwindcss";
 
-/* Dark-first: this is an SRE console — it gets demoed on a projector and
-   lived in during incidents. */
-@theme {
-  --color-bg: oklch(0.16 0.01 260);
-  --color-surface: oklch(0.21 0.012 260);
-  --color-border: oklch(0.31 0.015 260);
-  --color-fg: oklch(0.95 0.005 260);
-  --color-muted: oklch(0.68 0.012 260);
+/* ──────────────────────────────────────────────────────────────────────────
+   FireDrill design tokens.
 
-  /* Semantic status colors — reused by the timeline and scorecards so the
-     same idea always reads the same way. */
-  --color-ok: oklch(0.72 0.15 155);
-  --color-warn: oklch(0.79 0.15 80);
-  --color-danger: oklch(0.65 0.2 25);
-  --color-accent: oklch(0.7 0.17 45);
+   Dark-only: this is an SRE console — it gets demoed on a projector and lived
+   in during incidents.
+
+   THE COLOR CONTRACT. Three accents, three distinct meanings. Never mix them:
+
+     violet   the agent — brand, primary actions, "the AI is working"
+     ember    chaos — fault injection, and ONLY fault injection
+     amber    warning — degraded, slow to detect, needs a human
+
+   Before this, the brand accent WAS orange, which meant "primary action" and
+   "something is on fire" rendered identically. Splitting them is the whole
+   point: on the timeline, violet is FireDrill thinking and ember is FireDrill
+   breaking something, and you can tell at a glance which is happening.
+   ────────────────────────────────────────────────────────────────────────── */
+@theme {
+  /* Surfaces. Near-black neutral with a trace of blue — pure #000 reads as a
+     void on a projector and makes every border look harsh. */
+  --color-bg: oklch(0.145 0.005 285);
+  --color-surface: oklch(0.185 0.007 285);
+  --color-elevated: oklch(0.225 0.009 285);
+
+  /* Hairlines, not outlines. Cards should be felt, not framed. */
+  --color-border: oklch(1 0 0 / 7%);
+  --color-border-strong: oklch(1 0 0 / 13%);
+
+  --color-fg: oklch(0.98 0.002 285);
+  --color-muted: oklch(0.72 0.012 285);
+  --color-faint: oklch(0.55 0.012 285);
+
+  /* Violet — the agent. */
+  --color-accent: oklch(0.62 0.21 292);
+  --color-accent-hi: oklch(0.78 0.15 292);
+  --color-accent-2: oklch(0.65 0.19 258);
+
+  /* Ember — chaos. Reserved for fault injection. */
+  --color-ember: oklch(0.68 0.19 42);
+
+  /* Status. */
+  --color-ok: oklch(0.72 0.18 150);
+  --color-warn: oklch(0.79 0.16 78);
+  --color-danger: oklch(0.65 0.22 22);
+  --color-info: oklch(0.7 0.14 235);
 }
 
 html,
@@ -28,4 +58,126 @@ body {
   color: var(--color-fg);
   font-family:
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Tighter, more deliberate text — the Linear/Vercel house style. */
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* The ambient glow behind the whole app. Subtle enough that you notice it only
+   when it's gone; it's what stops a flat dark UI reading as "unstyled". */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(
+      60rem 30rem at 50% -12rem,
+      oklch(0.62 0.21 292 / 11%),
+      transparent 70%
+    ),
+    radial-gradient(
+      40rem 24rem at 88% -6rem,
+      oklch(0.65 0.19 258 / 7%),
+      transparent 70%
+    );
+}
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+::selection {
+  background: oklch(0.62 0.21 292 / 32%);
+}
+
+/* Scrollbars that don't shout. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: var(--color-border-strong);
+  border: 3px solid transparent;
+  border-radius: 9999px;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: oklch(1 0 0 / 22%);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* ── Motion ──────────────────────────────────────────────────────────────
+   Used by live surfaces: a running experiment breathes, a new timeline event
+   slides in. Everything here is decorative and respects reduced-motion. */
+
+@keyframes fd-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 currentColor;
+  }
+  50% {
+    opacity: 0.72;
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+@keyframes fd-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fd-sweep {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.fd-breathe {
+  animation: fd-breathe 2s ease-in-out infinite;
+}
+.fd-rise {
+  animation: fd-rise 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+/* Indeterminate progress for "the agent is mid-run and we can't predict how
+   long the stage takes". */
+.fd-sweep {
+  background-image: linear-gradient(
+    90deg,
+    transparent,
+    var(--color-accent),
+    var(--color-accent-2),
+    transparent
+  );
+  background-size: 200% 100%;
+  animation: fd-sweep 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fd-breathe,
+  .fd-rise,
+  .fd-sweep {
+    animation: none;
+  }
 }
