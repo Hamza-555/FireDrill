@@ -18,6 +18,7 @@ import {
   queryTraceStats,
   queryErrorLogCount,
   listActiveAlerts,
+  listAlertRules,
   type ActiveAlert,
 } from "@firedrill/signoz";
 import { ObservationFacts, type ObservationFacts as ObservationFactsT } from "@firedrill/shared";
@@ -27,7 +28,10 @@ interface ExperimentRow {
   id: string;
   started_at: string | null;
   params: { duration_s?: number };
-  expected_detection: { expected_alert_name?: string | null };
+  expected_detection: {
+    expected_alert_name?: string | null;
+    max_time_to_detect_s?: number;
+  };
   service: { signoz_service_name: string } | null;
 }
 
@@ -69,6 +73,18 @@ export async function runObserve(
     .update({ status: "observing" })
     .eq("id", experimentId);
 
+  // Does the expected rule even EXIST? A fact 05-audit needs: "no rule
+  // configured" (missing coverage) and "rule exists but never fired" (broken
+  // coverage — wrong signal/severity/threshold) are different findings with
+  // different fixes. null = nothing expected, or SigNoz unreachable.
+  let expectedAlertExists: boolean | null = null;
+  if (expectedAlertName) {
+    const rules = await listAlertRules().catch(() => null);
+    expectedAlertExists = rules
+      ? rules.some((r) => r.name === expectedAlertName)
+      : null;
+  }
+
   // Baseline: an equal-length window immediately before injection.
   const before = await queryTraceStats(
     { startMs: startedMs - durationS * 1000, endMs: startedMs },
@@ -76,22 +92,57 @@ export async function runObserve(
   );
 
   // Poll active alerts across the window; keep the earliest firing that starts
-  // at/after injection. Skipped in noWait mode (historical windows).
+  // at/after injection. An expected-name match always outranks an unrelated
+  // alert that happens to be flapping in the same window — otherwise a noisy
+  // neighbour claims the detection. Skipped in noWait mode (historical windows).
   let firstAlert: ActiveAlert | null = null;
   const noteAlerts = (alerts: ActiveAlert[]) => {
     for (const a of alerts) {
       const at = a.activeAtMs ?? Date.now();
       if (at < startedMs - pollIntervalMs) continue; // pre-existing firing
-      if (!firstAlert || at < (firstAlert.activeAtMs ?? Infinity)) firstAlert = a;
+      const current: ActiveAlert | null = firstAlert;
+      const aMatches = expectedAlertName !== null && a.name === expectedAlertName;
+      const curMatches =
+        current !== null &&
+        expectedAlertName !== null &&
+        current.name === expectedAlertName;
+      const better =
+        current === null ||
+        (aMatches && !curMatches) ||
+        (aMatches === curMatches && at < (current.activeAtMs ?? Infinity));
+      // Stamp first-seen time when the API omits activeAt, so time_to_detect
+      // reads "when we saw it fire", not a bogus 0.
+      if (better) firstAlert = { ...a, activeAtMs: at };
     }
   };
+  const foundExpected = () =>
+    firstAlert !== null &&
+    expectedAlertName !== null &&
+    (firstAlert as ActiveAlert).name === expectedAlertName;
+
+  // Detection horizon. SigNoz's evaluator lags behind the data: measured live,
+  // a 60s-window rule over an active fault reached `firing` 261s after
+  // injection — well after fault end. Stopping the poll at fault end + settle
+  // therefore misses genuinely-working alerts (they fire into an empty room a
+  // minute later). So when the expected rule EXISTS, keep polling until the
+  // playbook's max_time_to_detect_s budget (plus a settle margin) — bailing out
+  // early the moment it fires. When it doesn't exist, nothing can fire by name:
+  // keep the short window so a no-alert run doesn't idle for minutes.
+  const maxTtdS = Number(exp.expected_detection.max_time_to_detect_s) || durationS;
+  const detectEndMs =
+    expectedAlertExists === true
+      ? startedMs + Math.max(durationS, maxTtdS) * 1000 + settleMs
+      : duringEndMs;
 
   if (!opts.noWait) {
-    while (Date.now() < duringEndMs) {
+    while (Date.now() < detectEndMs && !foundExpected()) {
       noteAlerts(await listActiveAlerts().catch(() => []));
-      await sleep(Math.min(pollIntervalMs, duringEndMs - Date.now()));
+      if (foundExpected()) break;
+      await sleep(Math.min(pollIntervalMs, detectEndMs - Date.now()));
     }
-    await sleep(settleMs); // let the tail of the window flush into SigNoz
+    // Let the tail of the fault window flush into SigNoz before reading impact.
+    const settleRemaining = duringEndMs + settleMs - Date.now();
+    if (settleRemaining > 0) await sleep(settleRemaining);
   }
   noteAlerts(await listActiveAlerts().catch(() => []));
 
@@ -115,6 +166,10 @@ export async function runObserve(
       p99_latency_ms_before: pick(before, serviceName)?.p99LatencyMs ?? 0,
       p99_latency_ms_during: pick(during, serviceName)?.p99LatencyMs ?? 0,
       error_log_count_during: errorLogCount,
+      request_count_before: pick(before, serviceName)?.requestCount ?? 0,
+      request_count_during: pick(during, serviceName)?.requestCount ?? 0,
+      error_count_before: pick(before, serviceName)?.errorCount ?? 0,
+      error_count_during: pick(during, serviceName)?.errorCount ?? 0,
     },
     detection: {
       alert_fired: firstAlert !== null,
@@ -129,6 +184,7 @@ export async function runObserve(
         firstAlert !== null &&
         expectedAlertName !== null &&
         (firstAlert as ActiveAlert).name === expectedAlertName,
+      expected_alert_exists: expectedAlertExists,
     },
   });
 
@@ -142,6 +198,7 @@ export async function runObserve(
   } else {
     await logEvent(experimentId, "alert_missed", {
       expected_alert_name: expectedAlertName,
+      expected_alert_exists: expectedAlertExists,
     });
   }
 
@@ -150,7 +207,13 @@ export async function runObserve(
 
 function pick(stats: Array<{ service: string }>, name: string) {
   return stats.find((s) => s.service === name) as
-    | { service: string; errorRate: number; p99LatencyMs: number }
+    | {
+        service: string;
+        requestCount: number;
+        errorCount: number;
+        errorRate: number;
+        p99LatencyMs: number;
+      }
     | undefined;
 }
 
