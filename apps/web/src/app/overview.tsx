@@ -3,8 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
-import { StatusBadge } from "@/features/experiments/timeline";
 import { RunAuditButton } from "@/features/audit/RunAuditButton";
+import { Card, Kpi, Mono, Note, SectionHeading } from "@/ui/primitives";
+import { StatusPill } from "@/ui/status";
 
 interface RecentExperiment {
   id: string;
@@ -64,7 +65,7 @@ function useOverview(orgId: string | undefined) {
         fixesApplied: rems.filter((r: any) => r.approval_state === "applied").length,
         reports: reportsRes.count ?? 0,
         totalCost,
-        recent: exps.slice(0, 6).map((e: any) => ({
+        recent: exps.slice(0, 7).map((e: any) => ({
           id: e.id,
           action_type: e.action_type,
           status: e.status,
@@ -83,98 +84,107 @@ export function OverviewPage() {
   return (
     <Page
       title="Overview"
-      subtitle={
-        loading
-          ? "Loading…"
-          : currentOrg
-            ? `${currentOrg.name} — resilience at a glance`
-            : "No organization selected"
-      }
+      subtitle="FireDrill continuously attacks your infrastructure to verify your observability before production does."
     >
       {(isLoading || loading) && <Note>Loading…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
 
       {data && (
-        <div className="space-y-6">
-          <p className="text-sm text-[--color-fg]">
+        <div className="space-y-8">
+          <RunAuditButton />
+
+          {/* The demo line, as the product's own claim about itself. */}
+          <p className="text-lg leading-relaxed tracking-[-0.01em] text-muted">
             FireDrill has attacked this system{" "}
-            <strong>{data.experiments}</strong> time
+            <Figure value={data.experiments} /> time
             {data.experiments === 1 ? "" : "s"}, found{" "}
-            <strong>{data.blindSpots}</strong> observability blind spot
-            {data.blindSpots === 1 ? "" : "s"}, and applied{" "}
-            <strong>{data.fixesApplied}</strong> fix
+            <Figure value={data.blindSpots} tone="danger" /> observability blind
+            spot{data.blindSpots === 1 ? "" : "s"}, and applied{" "}
+            <Figure value={data.fixesApplied} tone="ok" /> fix
             {data.fixesApplied === 1 ? "" : "es"} in SigNoz.
           </p>
 
-          <RunAuditButton />
-
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Stat to="/services" label="Services" value={data.services} />
-            <Stat to="/experiments" label="Experiments" value={data.experiments} />
-            <Stat to="/findings" label="Blind spots" value={data.blindSpots} accent={data.blindSpots > 0} />
-            <Stat to="/findings" label="Resilience gaps" value={data.resilienceGaps} />
-            <Stat to="/experiments" label="Fixes applied" value={data.fixesApplied} />
-            <Stat to="/reports" label="Reports" value={data.reports} />
+            <Kpi to="/services" label="Services" value={data.services} />
+            <Kpi to="/experiments" label="Experiments" value={data.experiments} />
+            <Kpi
+              to="/findings"
+              label="Blind spots"
+              value={data.blindSpots}
+              tone={data.blindSpots > 0 ? "danger" : "ok"}
+            />
+            <Kpi to="/findings" label="Resilience gaps" value={data.resilienceGaps} />
+            <Kpi
+              to="/experiments"
+              label="Fixes applied"
+              value={data.fixesApplied}
+              tone={data.fixesApplied > 0 ? "ok" : "default"}
+            />
+            <Kpi to="/reports" label="Reports" value={data.reports} />
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+          <div className="grid gap-6 lg:grid-cols-[1.9fr_1fr]">
             <section className="space-y-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-[--color-muted]">
-                Recent experiments
-              </h2>
+              <SectionHeading
+                title="Recent activity"
+                action={
+                  <Link
+                    to="/experiments"
+                    className="text-xs text-accent-hi transition hover:underline"
+                  >
+                    View all →
+                  </Link>
+                }
+              />
               {data.recent.length === 0 ? (
-                <Note>No experiments yet.</Note>
+                <Note icon="◉">
+                  No experiments yet — run an audit above and the agent will
+                  design its first one from your topology.
+                </Note>
               ) : (
-                <div className="overflow-x-auto rounded-lg border border-[--color-border]">
-                  <table className="w-full text-sm">
-                    <tbody>
-                      {data.recent.map((e) => (
-                        <tr
-                          key={e.id}
-                          className="border-b border-[--color-border] last:border-0 hover:bg-[--color-surface]"
-                        >
-                          <td className="px-4 py-2.5">
-                            <Link
-                              to="/experiments/$experimentId"
-                              params={{ experimentId: e.id }}
-                              className="font-medium text-[--color-accent] hover:underline"
-                            >
-                              {e.service_name}
-                            </Link>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <code className="text-xs">{e.action_type}</code>
-                          </td>
-                          <td className="px-4 py-2.5">
-                            <StatusBadge status={e.status} />
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-right text-[--color-muted]">
-                            {new Date(e.created_at).toLocaleString()}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <Card padded={false} className="divide-y divide-border">
+                  {data.recent.map((e) => (
+                    <Link
+                      key={e.id}
+                      to="/experiments/$experimentId"
+                      params={{ experimentId: e.id }}
+                      className="flex items-center gap-4 px-4 py-3 transition hover:bg-elevated/60"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">{e.service_name}</div>
+                        <div className="mt-1 flex items-center gap-2">
+                          <Mono>{e.action_type}</Mono>
+                        </div>
+                      </div>
+                      <StatusPill status={e.status} size="sm" />
+                      <div className="w-28 shrink-0 text-right text-xs tabular-nums text-faint">
+                        {relativeTime(e.created_at)}
+                      </div>
+                    </Link>
+                  ))}
+                </Card>
               )}
             </section>
 
             <section className="space-y-3">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-[--color-muted]">
-                Agent cost
-              </h2>
-              <div className="rounded-lg border border-[--color-border] p-4">
-                <div className="text-xs text-[--color-muted]">Total AI spend</div>
-                <div className="mt-1 text-3xl font-semibold tabular-nums text-[--color-accent]">
+              <SectionHeading title="Agent cost" />
+              <Card>
+                <div className="text-xs text-muted">Total AI spend</div>
+                <div className="mt-1.5 bg-gradient-to-r from-accent-hi to-accent-2 bg-clip-text text-4xl font-semibold tracking-tight tabular-nums text-transparent">
                   ${data.totalCost.toFixed(4)}
                 </div>
+                <p className="mt-3 text-xs leading-relaxed text-faint">
+                  Rolled up from the agent's own{" "}
+                  <span className="font-mono">gen_ai.*</span> spans, so it agrees
+                  with SigNoz by construction.
+                </p>
                 <Link
                   to="/ai-spend"
-                  className="mt-3 inline-block text-xs text-[--color-accent] hover:underline"
+                  className="mt-3 inline-block text-xs text-accent-hi transition hover:underline"
                 >
                   Break down by stage →
                 </Link>
-              </div>
+              </Card>
             </section>
           </div>
         </div>
@@ -183,38 +193,33 @@ export function OverviewPage() {
   );
 }
 
-function Stat({
-  label,
+/** A number that reads as a number inside a sentence. */
+function Figure({
   value,
-  to,
-  accent,
+  tone = "default",
 }: {
-  label: string;
   value: number;
-  to: string;
-  accent?: boolean;
+  tone?: "default" | "danger" | "ok";
 }) {
+  const cls = {
+    default: "text-fg",
+    danger: value > 0 ? "text-danger" : "text-fg",
+    ok: value > 0 ? "text-ok" : "text-fg",
+  }[tone];
   return (
-    <Link
-      to={to}
-      className="rounded-lg border border-[--color-border] p-4 transition-colors hover:bg-[--color-surface]"
-    >
-      <div className="text-xs text-[--color-muted]">{label}</div>
-      <div
-        className={`mt-1 text-2xl font-semibold tabular-nums ${
-          accent ? "text-[--color-accent]" : ""
-        }`}
-      >
-        {value}
-      </div>
-    </Link>
+    <strong className={`font-semibold tabular-nums ${cls}`}>{value}</strong>
   );
 }
 
-function Note({ children, tone }: { children: React.ReactNode; tone?: "error" }) {
-  const cls =
-    tone === "error"
-      ? "border-red-500/40 bg-red-500/5 text-red-500"
-      : "border-dashed border-[--color-border] text-[--color-muted]";
-  return <div className={`rounded-lg border p-8 text-sm ${cls}`}>{children}</div>;
+/** Short relative time — "3m ago" scans faster than a full locale timestamp. */
+function relativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString();
 }

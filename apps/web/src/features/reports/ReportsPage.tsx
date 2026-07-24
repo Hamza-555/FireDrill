@@ -3,11 +3,13 @@ import { useState } from "react";
 import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
+import { Button, Card, Chip, Note } from "@/ui/primitives";
 
 interface ReportRow {
   id: string;
   share_slug: string;
   generated_at: string;
+  audit_run_id: string | null;
 }
 
 function useReports(orgId: string | undefined) {
@@ -17,7 +19,7 @@ function useReports(orgId: string | undefined) {
     queryFn: async (): Promise<ReportRow[]> => {
       const { data, error } = await supabase
         .from("reports")
-        .select("id, share_slug, generated_at")
+        .select("id, share_slug, generated_at, audit_run_id")
         .eq("org_id", orgId!)
         .order("generated_at", { ascending: false });
       if (error) throw error;
@@ -33,40 +35,31 @@ export function ReportsPage() {
   return (
     <Page
       title="Reports"
-      subtitle="Shareable resilience reports. Anyone with a link can read it — no account needed."
+      subtitle="Shareable resilience reports. Anyone with the link can read one — no account, no login."
     >
       {isLoading && <Note>Loading reports…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
       {!isLoading && !error && reports.length === 0 && (
-        <Note>
-          No reports yet. The agent generates one from the latest experiments and
-          findings (<code className="text-xs">pnpm --filter @firedrill/agent report</code>).
+        <Note icon="▤">
+          No reports yet. One is generated at the end of every audit run, or on
+          demand with{" "}
+          <code className="font-mono text-xs">
+            pnpm --filter @firedrill/agent report
+          </code>
+          .
         </Note>
       )}
 
-      {reports.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-[--color-border]">
-          <table className="w-full text-sm">
-            <thead className="border-b border-[--color-border] text-left text-[--color-muted]">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Generated</th>
-                <th className="px-4 py-2.5 font-medium">Public link</th>
-                <th className="px-4 py-2.5 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {reports.map((r) => (
-                <ReportRowItem key={r.id} report={r} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <div className="space-y-3">
+        {reports.map((r) => (
+          <ReportCard key={r.id} report={r} />
+        ))}
+      </div>
     </Page>
   );
 }
 
-function ReportRowItem({ report }: { report: ReportRow }) {
+function ReportCard({ report }: { report: ReportRow }) {
   const [copied, setCopied] = useState(false);
   const path = `/r/${report.share_slug}`;
   const fullUrl = `${window.location.origin}${path}`;
@@ -81,43 +74,59 @@ function ReportRowItem({ report }: { report: ReportRow }) {
     }
   };
 
-  return (
-    <tr className="border-b border-[--color-border] last:border-0 hover:bg-[--color-surface]">
-      <td className="whitespace-nowrap px-4 py-2.5 text-[--color-muted]">
-        {new Date(report.generated_at).toLocaleString()}
-      </td>
-      <td className="px-4 py-2.5">
-        <a
-          href={path}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="text-[--color-accent] hover:underline"
-        >
-          {path}
-        </a>
-      </td>
-      <td className="px-4 py-2.5 text-right">
-        <button
-          onClick={copy}
-          className="rounded-md border border-[--color-border] px-2 py-1 text-xs text-[--color-muted] hover:text-[--color-fg]"
-        >
-          {copied ? "Copied!" : "Copy link"}
-        </button>
-      </td>
-    </tr>
-  );
-}
+  const when = new Date(report.generated_at);
 
-function Note({
-  children,
-  tone,
-}: {
-  children: React.ReactNode;
-  tone?: "error";
-}) {
-  const cls =
-    tone === "error"
-      ? "border-red-500/40 bg-red-500/5 text-red-500"
-      : "border-dashed border-[--color-border] text-[--color-muted]";
-  return <div className={`rounded-lg border p-8 text-sm ${cls}`}>{children}</div>;
+  return (
+    <Card interactive>
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">
+              {when.toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+                year: "numeric",
+              })}
+            </span>
+            <span className="text-sm text-faint">
+              {when.toLocaleTimeString([], {
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+            </span>
+            {/* A run-scoped report describes one audit; an untagged one is the
+                all-time view. Worth saying which, since they read alike. */}
+            <Chip
+              className={
+                report.audit_run_id
+                  ? "border-accent/30 text-accent-hi"
+                  : ""
+              }
+            >
+              {report.audit_run_id ? "single run" : "all-time"}
+            </Chip>
+          </div>
+          <a
+            href={path}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="mt-1 inline-block font-mono text-xs text-faint transition hover:text-accent-hi"
+          >
+            {path}
+          </a>
+        </div>
+
+        <div className="flex shrink-0 gap-2">
+          <Button size="sm" variant="ghost" onClick={copy}>
+            {copied ? "Copied ✓" : "Copy link"}
+          </Button>
+          <a href={path} target="_blank" rel="noreferrer noopener">
+            <Button size="sm" variant="secondary">
+              Open ↗
+            </Button>
+          </a>
+        </div>
+      </div>
+    </Card>
+  );
 }

@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { useOrg } from "@/lib/org";
+import { Button, Card, Mono, SectionHeading, Spinner } from "@/ui/primitives";
+import { ApprovalPill } from "@/ui/status";
 
 /**
  * The human-in-the-loop approval control.
@@ -89,11 +91,19 @@ export function RemediationsPanel({ experimentId }: { experimentId: string }) {
 
   if (isLoading || rems.length === 0) return null; // nothing proposed yet
 
+  const awaiting = rems.filter((r) => r.approval_state === "pending").length;
+
   return (
-    <section className="space-y-3">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-[--color-muted]">
-        Proposed fixes
-      </h2>
+    <section className="space-y-4">
+      <SectionHeading
+        title="Proposed fixes"
+        hint={
+          awaiting
+            ? "Approve and the agent writes it straight into SigNoz."
+            : "Everything proposed for this experiment has been decided."
+        }
+        count={rems.length}
+      />
       <div className="space-y-3">
         {rems.map((r) => (
           <RemediationCard
@@ -107,7 +117,7 @@ export function RemediationsPanel({ experimentId }: { experimentId: string }) {
         ))}
       </div>
       {!canApprove && (
-        <p className="text-xs text-[--color-muted]">
+        <p className="text-xs text-faint">
           You're a <code>viewer</code> — approving a fix requires the operator or
           admin role.
         </p>
@@ -133,14 +143,16 @@ function RemediationCard({
   const inFlight = rem.approval_state === "approved"; // approved, awaiting agent
 
   return (
-    <div className="rounded-lg border border-[--color-border] p-4">
-      <div className="flex items-start gap-3">
+    // A fix awaiting a decision is the only thing on this page that needs the
+    // operator to act, so it's the only card that glows.
+    <Card glow={isPending && canApprove}>
+      <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <code className="text-xs">{rem.action_type}</code>
-            <ApprovalBadge state={rem.approval_state} />
+          <div className="flex flex-wrap items-center gap-2">
+            <Mono>{rem.action_type}</Mono>
+            <ApprovalPill state={rem.approval_state} size="sm" />
           </div>
-          <p className="mt-1 text-sm text-[--color-fg]">
+          <p className="mt-2 text-sm leading-relaxed text-fg">
             {summarizePayload(rem.action_type, rem.payload)}
           </p>
           <ResultLine rem={rem} />
@@ -148,30 +160,34 @@ function RemediationCard({
 
         {isPending && canApprove && (
           <div className="flex shrink-0 gap-2">
-            <button
+            <Button
+              variant="success"
+              size="sm"
               onClick={onApprove}
               disabled={pending}
-              className="rounded-md border border-green-500/40 px-3 py-1.5 text-xs font-medium text-green-500 hover:bg-green-500/10 disabled:opacity-50"
             >
-              {pending ? "…" : "Approve"}
-            </button>
-            <button
+              {pending && <Spinner />}
+              Approve
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={onReject}
               disabled={pending}
-              className="rounded-md border border-[--color-border] px-3 py-1.5 text-xs text-[--color-muted] hover:text-[--color-fg] disabled:opacity-50"
             >
               Reject
-            </button>
+            </Button>
           </div>
         )}
       </div>
 
       {inFlight && (
-        <p className="mt-2 text-xs text-blue-500">
-          Approved — the agent is applying this in SigNoz…
-        </p>
+        <div className="mt-3 flex items-center gap-2 border-t border-border pt-3 text-xs text-accent-hi">
+          <Spinner />
+          Approved — the agent is writing this into SigNoz…
+        </div>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -180,15 +196,15 @@ function ResultLine({ rem }: { rem: RemediationRow }) {
     const res = rem.result as Record<string, any>;
     if (res.url) {
       return (
-        <p className="mt-1 text-xs text-green-500">
+        <p className="mt-2 text-xs text-ok">
           Created in SigNoz —{" "}
           <a
             href={String(res.url)}
             target="_blank"
             rel="noreferrer noopener"
-            className="underline"
+            className="underline underline-offset-2"
           >
-            open dashboard
+            open dashboard ↗
           </a>
         </p>
       );
@@ -196,29 +212,18 @@ function ResultLine({ rem }: { rem: RemediationRow }) {
     const label =
       res.alert_name ?? res.dashboard_title ?? res.note ?? "applied";
     return (
-      <p className="mt-1 text-xs text-green-500">Created in SigNoz — {String(label)}</p>
+      <p className="mt-2 text-xs text-ok">
+        Created in SigNoz — {String(label)}
+      </p>
     );
   }
   if (rem.approval_state === "failed") {
     const err = (rem.result as Record<string, any>)?.error ?? "unknown error";
-    return <p className="mt-1 text-xs text-[--color-danger]">Failed: {String(err)}</p>;
+    return (
+      <p className="mt-2 text-xs text-danger">Failed: {String(err)}</p>
+    );
   }
   return null;
-}
-
-const STATE_TONE: Record<string, string> = {
-  pending: "border-amber-500/40 text-amber-500",
-  approved: "border-blue-500/40 text-blue-500",
-  applied: "border-green-500/40 text-green-500",
-  failed: "border-red-500/40 text-red-500",
-  rejected: "border-[--color-border] text-[--color-muted]",
-};
-
-function ApprovalBadge({ state }: { state: string }) {
-  const tone = STATE_TONE[state] ?? "border-[--color-border] text-[--color-muted]";
-  return (
-    <span className={`rounded border px-1.5 py-0.5 text-xs ${tone}`}>{state}</span>
-  );
 }
 
 function summarizePayload(

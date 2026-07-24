@@ -59,14 +59,14 @@ export function StepEditor({
 
   return (
     <div
-      className={`rounded-lg border p-3 ${
+      className={`rounded-xl border bg-bg/40 p-4 transition ${
         step.skip
-          ? "border-dashed border-[--color-border] opacity-60"
-          : "border-[--color-border]"
+          ? "border-dashed border-border opacity-55"
+          : "border-border hover:border-border-strong"
       }`}
     >
-      <div className="mb-3 flex items-center gap-2">
-        <span className="rounded bg-[--color-surface] px-1.5 py-0.5 font-mono text-xs text-[--color-muted]">
+      <div className="mb-4 flex items-center gap-2">
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-elevated font-mono text-[0.65rem] tabular-nums text-muted">
           {index + 1}
         </span>
         <input
@@ -74,14 +74,14 @@ export function StepEditor({
           value={step.name ?? ""}
           placeholder="step-name"
           onChange={(e) => onChange({ name: e.target.value })}
-          className="flex-1 border-0 border-b border-transparent bg-transparent px-0 py-0.5 text-sm font-medium outline-none focus:border-[--color-accent]"
+          className="flex-1 border-0 border-b border-transparent bg-transparent px-0 py-0.5 text-sm font-medium outline-none transition placeholder:text-faint focus:border-accent"
         />
         <button
           type="button"
           onClick={() => onMove(-1)}
           disabled={!canMoveUp}
           title="Move up"
-          className="rounded px-1.5 py-0.5 text-xs text-[--color-muted] hover:bg-[--color-surface] disabled:opacity-30"
+          className="rounded-md px-1.5 py-0.5 text-xs text-faint transition hover:bg-elevated hover:text-fg disabled:opacity-25"
         >
           ↑
         </button>
@@ -90,7 +90,7 @@ export function StepEditor({
           onClick={() => onMove(1)}
           disabled={!canMoveDown}
           title="Move down"
-          className="rounded px-1.5 py-0.5 text-xs text-[--color-muted] hover:bg-[--color-surface] disabled:opacity-30"
+          className="rounded-md px-1.5 py-0.5 text-xs text-faint transition hover:bg-elevated hover:text-fg disabled:opacity-25"
         >
           ↓
         </button>
@@ -98,7 +98,7 @@ export function StepEditor({
           type="button"
           onClick={onRemove}
           title="Remove step"
-          className="rounded px-1.5 py-0.5 text-xs text-[--color-muted] hover:bg-[--color-surface] hover:text-[--color-danger]"
+          className="rounded-md px-1.5 py-0.5 text-xs text-faint transition hover:bg-danger/10 hover:text-danger"
         >
           ✕
         </button>
@@ -195,7 +195,7 @@ export function StepEditor({
       </div>
 
       {unrunnable.length > 0 && (
-        <p className="mt-2 text-xs text-[--color-danger]">
+        <p className="mt-2 text-xs text-danger">
           {unrunnable.join(", ")} cannot take {step.action} — will be dropped.
         </p>
       )}
@@ -210,8 +210,15 @@ export function StepEditor({
       </Field>
 
       {/* ── What should notice ────────────────────────────── */}
-      <div className="mt-4 rounded-md border border-[--color-accent]/30 bg-[--color-accent]/[0.04] p-3">
-        <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-[--color-accent]">
+      {/* This half is the point of the product: everything above describes
+          breaking something, this states what your monitoring owes you. */}
+      <div className="mt-4 rounded-xl border border-accent/25 bg-accent/[0.05] p-4">
+        <p className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.1em] text-accent-hi">
+          <span
+            aria-hidden
+            className="h-1.5 w-1.5 rounded-full bg-accent-hi"
+            style={{ boxShadow: "0 0 8px var(--color-accent)" }}
+          />
           What should notice
         </p>
 

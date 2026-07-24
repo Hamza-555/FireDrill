@@ -3,7 +3,9 @@ import { useParams } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Page } from "@/app/page";
 import { supabase } from "@/lib/supabase";
-import { StatusBadge, EVENT_META, summarizeEvent } from "./timeline";
+import { Card, Chip, Mono, Note, SectionHeading } from "@/ui/primitives";
+import { StatusPill } from "@/ui/status";
+import { eventMeta, summarizeEvent } from "./timeline";
 import { RemediationsPanel } from "./remediations";
 
 /**
@@ -32,6 +34,8 @@ interface ExperimentHeader {
   service: { name: string } | null;
 }
 
+const LIVE_STATUSES = new Set(["planned", "running", "observing", "auditing"]);
+
 export function ExperimentDetailPage() {
   // strict:false — this route sits under a pathless layout route.
   const { experimentId } = useParams({ strict: false });
@@ -48,60 +52,149 @@ export function ExperimentDetailPage() {
       if (error) throw error;
       return data as unknown as ExperimentHeader;
     },
+    // The status advances as the agent works; the timeline events arrive over
+    // Realtime but the header row doesn't, so poll it while it's in flight.
+    refetchInterval: (q) =>
+      LIVE_STATUSES.has((q.state.data as ExperimentHeader | null)?.status ?? "")
+        ? 5000
+        : false,
   });
 
   const events = useLiveTimeline(id);
+  // Done when a terminal event has landed OR the header status is terminal.
+  // The event check is the reliable one: it arrives over Realtime the instant
+  // the agent finishes, without waiting for the header poll, and it also covers
+  // experiments whose status the agent left mid-pipeline.
+  const finished = events.some((e) => e.type === "completed");
+  const live = !finished && LIVE_STATUSES.has(experiment?.status ?? "");
 
   return (
     <Page
-      title={experiment?.service?.name ? `Experiment · ${experiment.service.name}` : "Experiment"}
-      subtitle={experiment?.hypothesis ?? id}
-      actions={experiment && <StatusBadge status={experiment.status} />}
+      title={experiment?.service?.name ?? "Experiment"}
+      subtitle={experiment?.hypothesis}
+      actions={experiment && <StatusPill status={experiment.status} />}
     >
       {experiment && (
-        <div className="flex gap-2 text-xs text-[--color-muted]">
-          <code>{experiment.action_type}</code>
-          <span>·</span>
-          <span>started {new Date(experiment.created_at).toLocaleString()}</span>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-faint">
+          <Mono>{experiment.action_type}</Mono>
+          <Chip>
+            started {new Date(experiment.created_at).toLocaleTimeString()}
+          </Chip>
+          <Chip>
+            {events.length} event{events.length === 1 ? "" : "s"}
+          </Chip>
         </div>
       )}
 
-      {events.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[--color-border] p-8 text-sm text-[--color-muted]">
-          Waiting for the agent to emit events…
-        </div>
-      ) : (
-        <ol className="relative ml-3 border-l border-[--color-border]">
-          {events.map((e) => {
-            const meta = EVENT_META[e.type] ?? {
-              label: e.type,
-              icon: "•",
-              tone: "text-[--color-muted]",
-            };
-            return (
-              <li key={e.id} className="mb-5 ml-6">
-                <span
-                  className={`absolute -left-3 flex h-6 w-6 items-center justify-center rounded-full bg-[--color-surface] ${meta.tone}`}
-                >
-                  {meta.icon}
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">{meta.label}</span>
-                  <span className="text-xs text-[--color-muted]">
-                    {new Date(e.created_at).toLocaleTimeString()} · {e.actor}
-                  </span>
-                </div>
-                <p className="mt-0.5 text-sm text-[--color-muted]">
-                  {summarizeEvent(e.type, e.body)}
-                </p>
-              </li>
-            );
-          })}
-        </ol>
-      )}
+      <section className="space-y-4">
+        <SectionHeading
+          title="Live timeline"
+          hint="Written by the agent as it works, streamed here over Realtime."
+        />
+
+        {events.length === 0 ? (
+          <Note icon="◷">Waiting for the agent to emit its first event…</Note>
+        ) : (
+          <Card padded={false} className="px-5 py-6">
+            <ol className="relative">
+              {/* The rail. Fades out at the bottom so an in-flight run reads as
+                  unfinished rather than truncated. */}
+              <span
+                aria-hidden
+                className="absolute left-[0.6875rem] top-2 bottom-2 w-px"
+                style={{
+                  background:
+                    "linear-gradient(to bottom, var(--color-border-strong), var(--color-border) 85%, transparent)",
+                }}
+              />
+              {events.map((e) => (
+                <TimelineRow key={e.id} event={e} />
+              ))}
+              {live && <PendingRow />}
+            </ol>
+          </Card>
+        )}
+      </section>
 
       <RemediationsPanel experimentId={id} />
     </Page>
+  );
+}
+
+function TimelineRow({ event }: { event: TimelineEvent }) {
+  const meta = eventMeta(event.type);
+  const summary = summarizeEvent(event.type, event.body);
+
+  return (
+    <li className="fd-rise relative flex gap-4 pb-6 last:pb-0">
+      <Node color={meta.color} glyph={meta.glyph} />
+
+      <div className="min-w-0 flex-1 pt-0.5">
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <span className="font-medium" style={{ color: meta.color }}>
+            {meta.label}
+          </span>
+          <span className="text-xs tabular-nums text-faint">
+            {new Date(event.created_at).toLocaleTimeString()}
+          </span>
+          <span className="text-xs text-faint">· {event.actor}</span>
+        </div>
+
+        {meta.emphasis ? (
+          // The blind-spot moment (and its resolution) get a callout — this is
+          // the sentence the whole product is built to produce.
+          <p
+            className="mt-2 rounded-lg border px-3 py-2 text-sm"
+            style={{
+              color: meta.color,
+              borderColor: `color-mix(in oklch, ${meta.color} 28%, transparent)`,
+              background: `color-mix(in oklch, ${meta.color} 9%, transparent)`,
+            }}
+          >
+            {summary}
+          </p>
+        ) : (
+          <p className="mt-1 text-sm leading-relaxed text-muted">
+            {summary}
+          </p>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Node({ color, glyph }: { color: string; glyph: string }) {
+  return (
+    <span
+      aria-hidden
+      className="relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[0.7rem]"
+      style={{
+        color,
+        borderColor: `color-mix(in oklch, ${color} 35%, transparent)`,
+        background: "var(--color-surface)",
+        boxShadow: `0 0 12px -2px color-mix(in oklch, ${color} 70%, transparent)`,
+      }}
+    >
+      {glyph}
+    </span>
+  );
+}
+
+/** Trailing "still working" node, so an in-flight run never looks stalled. */
+function PendingRow() {
+  return (
+    <li className="relative flex gap-4">
+      <span
+        aria-hidden
+        className="fd-breathe relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-surface text-[0.7rem] text-accent-hi"
+        style={{ boxShadow: "0 0 12px -2px var(--color-accent)" }}
+      >
+        ◆
+      </span>
+      <span className="pt-1 text-sm text-faint">
+        The agent is still working…
+      </span>
+    </li>
   );
 }
 

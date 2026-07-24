@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
+import { Card, Kpi, Note, SectionHeading } from "@/ui/primitives";
+import { STAGE } from "@/ui/status";
 
 interface SpendRow {
   stage: string;
@@ -60,59 +62,80 @@ export function AiSpendPage() {
   const totalOut = rows.reduce((n, r) => n + (r.tokens_out ?? 0), 0);
 
   const byStage = groupByStage(rows);
+  const maxCost = Math.max(...byStage.map((s) => s.cost), 0.0000001);
 
   return (
     <Page
       title="AI Spend"
-      subtitle="What the agent's own reasoning cost — rolled up from the gen_ai.* spans, so it agrees with SigNoz by construction."
+      subtitle="What the agent's own reasoning cost, rolled up from its gen_ai.* spans — so this page agrees with SigNoz by construction."
     >
       {isLoading && <Note>Loading spend…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
       {!isLoading && !error && rows.length === 0 && (
-        <Note>
+        <Note icon="◐">
           No AI spend recorded yet. Every LLM call in the pipeline goes through
           withLLMSpan and lands here.
         </Note>
       )}
 
       {rows.length > 0 && (
-        <div className="space-y-6">
+        <div className="space-y-8">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="Total cost" value={`$${totalCost.toFixed(4)}`} accent />
-            <Stat label="LLM calls" value={rows.length.toLocaleString()} />
-            <Stat label="Tokens in" value={totalIn.toLocaleString()} />
-            <Stat label="Tokens out" value={totalOut.toLocaleString()} />
+            <Kpi label="Total cost" value={`$${totalCost.toFixed(4)}`} tone="accent" />
+            <Kpi label="LLM calls" value={rows.length.toLocaleString()} />
+            <Kpi label="Tokens in" value={compactNum(totalIn)} />
+            <Kpi label="Tokens out" value={compactNum(totalOut)} />
           </div>
 
-          <div className="overflow-x-auto rounded-lg border border-[--color-border]">
-            <table className="w-full text-sm">
-              <thead className="border-b border-[--color-border] text-left text-[--color-muted]">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">Stage</th>
-                  <th className="px-4 py-2.5 font-medium">Calls</th>
-                  <th className="px-4 py-2.5 font-medium">Tokens (in / out)</th>
-                  <th className="px-4 py-2.5 text-right font-medium">Cost</th>
-                </tr>
-              </thead>
-              <tbody>
-                {byStage.map((s) => (
-                  <tr
-                    key={s.stage}
-                    className="border-b border-[--color-border] last:border-0 hover:bg-[--color-surface]"
-                  >
-                    <td className="px-4 py-2.5">
-                      <code className="text-xs">{s.stage || "—"}</code>
-                    </td>
-                    <td className="px-4 py-2.5 text-[--color-muted]">{s.calls}</td>
-                    <td className="px-4 py-2.5 text-[--color-muted]">
-                      {s.tokens_in.toLocaleString()} / {s.tokens_out.toLocaleString()}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">${s.cost.toFixed(4)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <section className="space-y-4">
+            <SectionHeading
+              title="Cost by pipeline stage"
+              hint="Which part of the agent's thinking is actually expensive."
+            />
+            <Card className="space-y-4">
+              {byStage.map((s) => {
+                const key = normalizeStage(s.stage);
+                const color = STAGE[key]?.color ?? "var(--color-accent-hi)";
+                const label = STAGE[key]?.label ?? s.stage;
+                return (
+                  <div key={s.stage} className="space-y-1.5">
+                    <div className="flex items-baseline gap-2 text-sm">
+                      <span className="font-medium" style={{ color }}>
+                        {label}
+                      </span>
+                      <span className="font-mono text-xs text-faint">
+                        {s.stage}
+                      </span>
+                      <span className="ml-auto tabular-nums">
+                        ${s.cost.toFixed(4)}
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-elevated">
+                      <div
+                        className="h-full rounded-full transition-all duration-700"
+                        style={{
+                          width: `${Math.max(1.5, (s.cost / maxCost) * 100)}%`,
+                          background: `linear-gradient(90deg, ${color}, color-mix(in oklch, ${color} 55%, transparent))`,
+                          boxShadow: `0 0 16px -4px ${color}`,
+                        }}
+                      />
+                    </div>
+                    <div className="flex gap-3 text-xs text-faint">
+                      <span className="tabular-nums">
+                        {s.calls} call{s.calls === 1 ? "" : "s"}
+                      </span>
+                      <span className="tabular-nums">
+                        {compactNum(s.tokens_in)} in / {compactNum(s.tokens_out)} out
+                      </span>
+                      <span className="ml-auto tabular-nums">
+                        {((s.cost / totalCost) * 100).toFixed(0)}% of spend
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </Card>
+          </section>
         </div>
       )}
     </Page>
@@ -139,36 +162,21 @@ function groupByStage(rows: SpendRow[]): StageAgg[] {
     cur.cost += Number(r.cost_usd ?? 0);
     map.set(r.stage, cur);
   }
-  return [...map.values()].sort((a, b) => a.stage.localeCompare(b.stage));
+  // Most expensive first — the bar chart's whole job is to show what dominates.
+  return [...map.values()].sort((a, b) => b.cost - a.cost);
 }
 
-function Stat({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: string;
-  accent?: boolean;
-}) {
-  return (
-    <div className="rounded-lg border border-[--color-border] p-4">
-      <div className="text-xs text-[--color-muted]">{label}</div>
-      <div
-        className={`mt-1 text-2xl font-semibold tabular-nums ${
-          accent ? "text-[--color-accent]" : ""
-        }`}
-      >
-        {value}
-      </div>
-    </div>
-  );
+/**
+ * ai_spend.stage is written as the pipeline filename ("02-plan", "05-audit"),
+ * while the stage color/label map is keyed on the bare stage name. Strip the
+ * ordering prefix so both agree without duplicating the table.
+ */
+function normalizeStage(stage: string): string {
+  return stage.replace(/^\d+-/, "");
 }
 
-function Note({ children, tone }: { children: React.ReactNode; tone?: "error" }) {
-  const cls =
-    tone === "error"
-      ? "border-red-500/40 bg-red-500/5 text-red-500"
-      : "border-dashed border-[--color-border] text-[--color-muted]";
-  return <div className={`rounded-lg border p-8 text-sm ${cls}`}>{children}</div>;
+function compactNum(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return n.toLocaleString();
 }

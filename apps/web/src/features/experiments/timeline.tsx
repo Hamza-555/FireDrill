@@ -1,44 +1,65 @@
-// Shared presentation for the experiment timeline: status badges + per-event
-// styling. Kept separate so both the list and detail pages agree on colors.
-
-const STATUS_TONE: Record<string, string> = {
-  planned: "border-slate-400/40 text-slate-400",
-  running: "border-amber-500/40 text-amber-500",
-  observing: "border-blue-500/40 text-blue-500",
-  auditing: "border-purple-500/40 text-purple-500",
-  completed: "border-green-500/40 text-green-500",
-  failed: "border-red-500/40 text-red-500",
-  aborted: "border-red-500/40 text-red-500",
-};
-
-export function StatusBadge({ status }: { status: string }) {
-  const tone = STATUS_TONE[status] ?? "border-[--color-border] text-[--color-muted]";
-  return (
-    <span className={`rounded border px-1.5 py-0.5 text-xs ${tone}`}>
-      {status}
-    </span>
-  );
-}
+// Presentation for the experiment timeline: per-event glyph, color, and the
+// one-line human summary. Kept separate so the list and detail pages agree.
+//
+// Colors follow the app-wide contract (index.css): ember means a fault is
+// being injected, violet means the agent is reasoning, red means the monitoring
+// missed something. `alert_missed` is flagged `emphasis` because it is the
+// moment the product exists to produce — it should be impossible to skim past.
 
 export interface EventMeta {
   label: string;
-  icon: string;
-  tone: string; // text color class for the icon/dot
+  glyph: string;
+  color: string;
+  /** Renders the row as a callout rather than a plain line. */
+  emphasis?: "danger" | "ok";
 }
 
 // One entry per experiment_event_type (migration 0003).
 export const EVENT_META: Record<string, EventMeta> = {
-  planned: { label: "Planned", icon: "📋", tone: "text-slate-400" },
-  injected: { label: "Fault injected", icon: "💥", tone: "text-amber-500" },
-  impact_observed: { label: "Impact observed", icon: "📈", tone: "text-blue-500" },
-  alert_fired: { label: "Alert fired", icon: "🔔", tone: "text-green-500" },
-  alert_missed: { label: "Alert missed", icon: "🚨", tone: "text-red-500" },
-  audit: { label: "Audit", icon: "🔎", tone: "text-purple-500" },
-  remediation_proposed: { label: "Fix proposed", icon: "🛠️", tone: "text-amber-500" },
-  approval: { label: "Approval", icon: "✅", tone: "text-green-500" },
-  remediation_applied: { label: "Fix applied", icon: "✔️", tone: "text-green-500" },
-  completed: { label: "Completed", icon: "🏁", tone: "text-slate-400" },
+  planned: { label: "Experiment planned", glyph: "○", color: "var(--color-faint)" },
+  injected: { label: "Fault injected", glyph: "✳", color: "var(--color-ember)" },
+  impact_observed: {
+    label: "Impact observed",
+    glyph: "◈",
+    color: "var(--color-info)",
+  },
+  alert_fired: {
+    label: "Alert fired",
+    glyph: "✓",
+    color: "var(--color-ok)",
+    emphasis: "ok",
+  },
+  alert_missed: {
+    label: "No alert fired",
+    glyph: "✕",
+    color: "var(--color-danger)",
+    emphasis: "danger",
+  },
+  audit: { label: "Audited", glyph: "◆", color: "var(--color-accent-hi)" },
+  remediation_proposed: {
+    label: "Fix proposed",
+    glyph: "◇",
+    color: "var(--color-warn)",
+  },
+  approval: { label: "Approved", glyph: "✓", color: "var(--color-accent-hi)" },
+  remediation_applied: {
+    label: "Fix applied in SigNoz",
+    glyph: "✓",
+    color: "var(--color-ok)",
+    emphasis: "ok",
+  },
+  completed: { label: "Completed", glyph: "●", color: "var(--color-faint)" },
 };
+
+export function eventMeta(type: string): EventMeta {
+  return (
+    EVENT_META[type] ?? {
+      label: type,
+      glyph: "•",
+      color: "var(--color-faint)",
+    }
+  );
+}
 
 // Turn an event body into a short human line, per type. Falls back to compact
 // key/value pairs so an unrecognized shape still shows something useful.
@@ -61,8 +82,8 @@ export function summarizeEvent(type: string, body: Record<string, unknown>): str
       return `${b.alert_name ?? "alert"} fired in ${b.time_to_detect_s ?? "?"}s${b.matched_expected_alert ? " (as expected)" : ""}`;
     case "alert_missed":
       return b.expected_alert_name
-        ? `no alert fired — expected "${b.expected_alert_name}"`
-        : "no alert fired — blind spot";
+        ? `expected "${b.expected_alert_name}" to fire — nothing did. This is a blind spot.`
+        : "nothing in your monitoring noticed. This is a blind spot.";
     case "remediation_applied":
       return `${b.detail ?? "applied"}`;
     default:

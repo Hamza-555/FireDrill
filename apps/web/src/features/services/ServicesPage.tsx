@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
+import { Card, Chip, Kpi, Note, ScoreBar } from "@/ui/primitives";
 
 interface ServiceRow {
   id: string;
@@ -56,97 +57,88 @@ function dependencies(name: string, edges: EdgeRow[]): string[] {
   return edges.filter((e) => e.from_service === name).map((e) => e.to_service);
 }
 
-function Score({ value }: { value: number | null }) {
-  if (value === null) {
-    return <span className="text-[--color-muted]">—</span>;
-  }
-  const tone =
-    value >= 80 ? "text-green-500" : value >= 50 ? "text-amber-500" : "text-red-500";
-  return <span className={tone}>{value.toFixed(0)}</span>;
-}
-
 export function ServicesPage() {
   const { currentOrg } = useOrg();
   const { data, isLoading, error } = useServices(currentOrg?.id);
 
   const services = data?.services ?? [];
   const edges = data?.edges ?? [];
+  const tested = services.filter((s) => s.observability_score !== null);
+
+  // Untested services sink to the bottom: a score you have is more interesting
+  // than a dash, and it puts the weakest scores at the top of the list.
+  const sorted = [...services].sort((a, b) => {
+    const at = a.observability_score === null ? 1 : 0;
+    const bt = b.observability_score === null ? 1 : 0;
+    if (at !== bt) return at - bt;
+    if (at === 1) return a.name.localeCompare(b.name);
+    return (a.observability_score ?? 0) - (b.observability_score ?? 0);
+  });
 
   return (
     <Page
       title="Services"
-      subtitle="Topology discovered from traces, with resilience and observability scores."
+      subtitle="Topology discovered from live traces. Scores appear once experiments have actually run against a service — an untested service is unknown, not healthy."
     >
-      {isLoading && (
-        <div className="rounded-lg border border-[--color-border] p-8 text-sm text-[--color-muted]">
-          Loading services…
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-lg border border-red-500/40 bg-red-500/5 p-4 text-sm text-red-500">
-          Failed to load services: {(error as Error).message}
-        </div>
-      )}
-
+      {isLoading && <Note>Loading services…</Note>}
+      {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
       {!isLoading && !error && services.length === 0 && (
-        <div className="rounded-lg border border-dashed border-[--color-border] p-8 text-sm text-[--color-muted]">
+        <Note icon="⬡">
           No services discovered yet. Run recon (the agent's 01-recon stage) to
           populate the catalog from live traces.
-        </div>
+        </Note>
       )}
 
       {services.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-[--color-border]">
-          <table className="w-full text-sm">
-            <thead className="border-b border-[--color-border] text-left text-[--color-muted]">
-              <tr>
-                <th className="px-4 py-2.5 font-medium">Service</th>
-                <th className="px-4 py-2.5 font-medium">Depends on</th>
-                <th className="px-4 py-2.5 text-right font-medium">Resilience</th>
-                <th className="px-4 py-2.5 text-right font-medium">
-                  Observability
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {services.map((s) => {
-                const deps = dependencies(s.signoz_service_name, edges);
-                return (
-                  <tr
-                    key={s.id}
-                    className="border-b border-[--color-border] last:border-0"
-                  >
-                    <td className="px-4 py-2.5">
-                      <span className="font-medium">{s.name}</span>
-                      {isEntryPoint(s.signoz_service_name, edges) && (
-                        <span className="ml-2 rounded border border-[--color-accent]/40 px-1.5 py-0.5 text-xs text-[--color-accent]">
-                          entry point
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-[--color-muted]">
-                      {deps.length ? deps.join(", ") : "—"}
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">
-                      <Score value={s.resilience_score} />
-                    </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums">
-                      <Score value={s.observability_score} />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+        <>
+          <div className="grid grid-cols-3 gap-3">
+            <Kpi label="Services" value={services.length} />
+            <Kpi label="Dependencies" value={edges.length} />
+            <Kpi
+              label="Scored"
+              value={`${tested.length}/${services.length}`}
+              tone={tested.length ? "accent" : "default"}
+              sub="have been attacked at least once"
+            />
+          </div>
 
-      {services.length > 0 && (
-        <p className="text-xs text-[--color-muted]">
-          {services.length} services · {edges.length} dependencies. Scores are
-          assigned once experiments run against each service.
-        </p>
+          <Card padded={false} className="divide-y divide-border">
+            <div className="grid grid-cols-[1.4fr_1.6fr_auto_auto] items-center gap-4 px-4 py-2.5 text-[0.7rem] font-medium uppercase tracking-[0.08em] text-faint">
+              <span>Service</span>
+              <span>Depends on</span>
+              <span className="w-36 text-right">Resilience</span>
+              <span className="w-36 text-right">Observability</span>
+            </div>
+
+            {sorted.map((s) => {
+              const deps = dependencies(s.signoz_service_name, edges);
+              return (
+                <div
+                  key={s.id}
+                  className="grid grid-cols-[1.4fr_1.6fr_auto_auto] items-center gap-4 px-4 py-3 transition hover:bg-elevated/50"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <span className="truncate font-medium">{s.name}</span>
+                    {isEntryPoint(s.signoz_service_name, edges) && (
+                      <Chip className="border-accent/30 text-accent-hi">
+                        entry point
+                      </Chip>
+                    )}
+                  </div>
+                  <div className="truncate text-sm text-faint">
+                    {deps.length ? deps.join(", ") : "—"}
+                  </div>
+                  <div className="w-36 text-right">
+                    <ScoreBar value={s.resilience_score} />
+                  </div>
+                  <div className="w-36 text-right">
+                    <ScoreBar value={s.observability_score} />
+                  </div>
+                </div>
+              );
+            })}
+          </Card>
+        </>
       )}
     </Page>
   );

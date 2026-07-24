@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
+import { Card, Chip, Note, SectionHeading } from "@/ui/primitives";
+import { SeverityPill } from "@/ui/status";
 import { Markdown } from "@/features/public-report/markdown";
 
 interface Evidence {
@@ -69,26 +72,26 @@ export function FindingsPage() {
   return (
     <Page
       title="Findings"
-      subtitle="Resilience gaps and observability blind spots, with evidence."
+      subtitle="What broke, and — more importantly — what your monitoring failed to say about it."
     >
       {isLoading && <Note>Loading findings…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
       {!isLoading && !error && findings.length === 0 && (
-        <Note>
-          No findings yet. The audit stage (05-audit) turns each experiment's facts
-          into findings.
+        <Note icon="◭">
+          No findings yet. The audit stage turns each experiment's observed
+          facts into findings.
         </Note>
       )}
 
       {findings.length > 0 && (
-        <div className="space-y-8">
-          <Section
+        <div className="space-y-10">
+          <Group
             title="Observability blind spots"
-            hint="Failures your monitoring didn't catch."
+            hint="Failures your monitoring didn't catch. Each one is an alert you don't have."
             findings={blindSpots}
-            empty="None — every simulated failure was detected. 🎉"
+            empty="None — every simulated failure was detected."
           />
-          <Section
+          <Group
             title="Resilience gaps"
             hint="Where the system itself buckled under the fault."
             findings={resilienceGaps}
@@ -100,7 +103,7 @@ export function FindingsPage() {
   );
 }
 
-function Section({
+function Group({
   title,
   hint,
   findings,
@@ -112,16 +115,12 @@ function Section({
   empty: string;
 }) {
   return (
-    <section className="space-y-3">
-      <div className="flex items-baseline gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-[--color-muted]">
-          {title}
-        </h2>
-        <span className="text-xs text-[--color-muted]">· {findings.length}</span>
-      </div>
-      <p className="-mt-1 text-xs text-[--color-muted]">{hint}</p>
+    <section className="space-y-4">
+      <SectionHeading title={title} hint={hint} count={findings.length} />
       {findings.length === 0 ? (
-        <p className="text-sm text-[--color-muted]">{empty}</p>
+        <Note tone="ok" icon="✓">
+          {empty}
+        </Note>
       ) : (
         <div className="space-y-3">
           {findings.map((f) => (
@@ -136,35 +135,53 @@ function Section({
 function FindingCard({ finding }: { finding: FindingRow }) {
   const ev = finding.evidence ?? {};
   return (
-    <div className="rounded-lg border border-[--color-border] p-4">
-      <div className="flex items-center gap-2">
-        <SeverityBadge severity={finding.severity} />
-        <span className="font-medium">{finding.title}</span>
-        <span className="ml-auto text-xs text-[--color-muted]">
-          {finding.service_name}
-        </span>
+    <Card>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <SeverityPill severity={finding.severity} size="sm" />
+        <h3 className="min-w-0 font-medium">{finding.title}</h3>
+        <Link
+          to="/experiments/$experimentId"
+          params={{ experimentId: finding.experiment_id }}
+          className="ml-auto shrink-0 text-xs text-faint transition hover:text-accent-hi"
+        >
+          {finding.service_name} ↗
+        </Link>
       </div>
-      <div className="mt-2 text-sm text-[--color-muted]">
+
+      <div className="mt-3 text-sm leading-relaxed text-muted">
         <Markdown source={finding.explanation_md} />
       </div>
+
       <EvidenceRow ev={ev} />
-    </div>
+    </Card>
   );
 }
 
 function EvidenceRow({ ev }: { ev: Evidence }) {
-  const chips: string[] = [];
-  if (ev.alert_fired === true) chips.push("✅ alert fired");
-  if (ev.alert_fired === false) chips.push("🚨 no alert fired");
-  if (ev.time_to_detect_s != null) chips.push(`⏱ ${ev.time_to_detect_s}s to detect`);
+  const chips: { text: string; tone?: "ok" | "danger" }[] = [];
+  if (ev.alert_fired === true) chips.push({ text: "alert fired", tone: "ok" });
+  if (ev.alert_fired === false)
+    chips.push({ text: "no alert fired", tone: "danger" });
+  if (ev.time_to_detect_s != null)
+    chips.push({ text: `${ev.time_to_detect_s}s to detect` });
 
   if (!chips.length && !ev.signoz_links?.length) return null;
+
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-[--color-muted]">
+    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3">
       {chips.map((c, i) => (
-        <span key={i} className="rounded border border-[--color-border] px-1.5 py-0.5">
-          {c}
-        </span>
+        <Chip
+          key={i}
+          className={
+            c.tone === "ok"
+              ? "border-ok/30 text-ok"
+              : c.tone === "danger"
+                ? "border-danger/30 text-danger"
+                : ""
+          }
+        >
+          {c.text}
+        </Chip>
       ))}
       {(ev.signoz_links ?? []).map((href, i) => (
         <a
@@ -172,33 +189,11 @@ function EvidenceRow({ ev }: { ev: Evidence }) {
           href={href}
           target="_blank"
           rel="noreferrer noopener"
-          className="text-[--color-accent] hover:underline"
+          className="text-xs text-accent-hi transition hover:underline"
         >
           evidence in SigNoz ↗
         </a>
       ))}
     </div>
   );
-}
-
-const SEV_TONE: Record<string, string> = {
-  critical: "border-red-500/50 text-red-500",
-  high: "border-orange-500/50 text-orange-500",
-  medium: "border-amber-500/50 text-amber-500",
-  low: "border-slate-400/40 text-slate-400",
-};
-
-function SeverityBadge({ severity }: { severity: string }) {
-  const tone = SEV_TONE[severity] ?? "border-[--color-border] text-[--color-muted]";
-  return (
-    <span className={`rounded border px-1.5 py-0.5 text-xs ${tone}`}>{severity}</span>
-  );
-}
-
-function Note({ children, tone }: { children: React.ReactNode; tone?: "error" }) {
-  const cls =
-    tone === "error"
-      ? "border-red-500/40 bg-red-500/5 text-red-500"
-      : "border-dashed border-[--color-border] text-[--color-muted]";
-  return <div className={`rounded-lg border p-8 text-sm ${cls}`}>{children}</div>;
 }

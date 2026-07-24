@@ -16,6 +16,8 @@ import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
 import { MultiSelect } from "@/features/audit/MultiSelect";
 import { useAuditRun } from "@/features/audit/useAuditRun";
+import { Button, Card, Chip, Note, Spinner } from "@/ui/primitives";
+import { stageLabel } from "@/ui/status";
 import { Field, NumberInput, Section, TextArea, TextInput, Toggle } from "./fields";
 import { StepEditor } from "./StepEditor";
 import { PlaybookPreview } from "./PlaybookPreview";
@@ -34,6 +36,15 @@ const REMEDIATION_ACTIONS: RemediationAction[] = [
   "create_dashboard",
   "config_suggestion",
 ];
+
+/** First non-colliding name: base, then base-2, base-3, … */
+function uniqueName(base: string, taken: Set<string>): string {
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base}-${n}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}
 
 function blankPlaybook(discovered: string[]): Playbook {
   const caps = capabilityMap(discovered);
@@ -133,7 +144,14 @@ export function PlaybooksPage() {
   }
 
   function openNew() {
-    setDraft(blankPlaybook(discovered));
+    const base = blankPlaybook(discovered);
+    // A fresh playbook must NOT default to a name that already exists: save
+    // upserts on (org_id, name), so a second "new-drill" would silently
+    // overwrite the first and the library would never grow. Suffix until unique.
+    setDraft({
+      ...base,
+      metadata: { ...base.metadata, name: uniqueName(base.metadata.name, existingNames) },
+    });
     setEditingId(null);
     setNote(null);
     setError(null);
@@ -220,8 +238,8 @@ export function PlaybooksPage() {
     setEditingId(data.id as string);
     setNote(
       wasUpdate
-        ? `Updated “${draft.metadata.name}” in the library.`
-        : `Saved “${draft.metadata.name}” to the library.`,
+        ? `Updated “${draft.metadata.name}” — find it under Playbooks.`
+        : `Saved “${draft.metadata.name}” — find it under Playbooks.`,
     );
     void queryClient.invalidateQueries({ queryKey: ["playbooks", currentOrg.id] });
   }
@@ -272,28 +290,24 @@ export function PlaybooksPage() {
         title="Playbooks"
         subtitle="Design a drill: what to attack, how, and what should notice."
       >
-        <div className="mb-4 flex flex-wrap gap-2">
-          <button
-            onClick={openNew}
-            disabled={!canEdit}
-            className="rounded-md bg-[--color-accent] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-          >
-            New playbook
-          </button>
-          <button
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={openNew} disabled={!canEdit} variant="primary">
+            + New playbook
+          </Button>
+          <Button
             onClick={() => setImportOpen((o) => !o)}
             disabled={!canEdit}
-            className="rounded-md border border-[--color-border] px-4 py-2 text-sm transition hover:bg-[--color-surface] disabled:opacity-50"
+            variant="secondary"
           >
             Import YAML
-          </button>
+          </Button>
         </div>
 
         {importOpen && (
-          <div className="mb-4 space-y-2 rounded-lg border border-[--color-border] p-4">
-            <p className="text-xs text-[--color-muted]">
+          <Card className="space-y-3">
+            <p className="text-xs text-faint">
               Paste a playbook — the same format the CLI reads from{" "}
-              <code>playbooks/*.yaml</code>.
+              <code className="font-mono">playbooks/*.yaml</code>.
             </p>
             <TextArea
               value={importText}
@@ -301,59 +315,71 @@ export function PlaybooksPage() {
               rows={10}
               placeholder={"apiVersion: firedrill/v1\nkind: Playbook\nmetadata:\n  name: my-drill"}
             />
-            <button
-              onClick={doImport}
-              className="rounded-md bg-[--color-accent] px-3 py-1.5 text-sm font-semibold text-white"
-            >
+            <Button onClick={doImport} variant="primary" size="sm">
               Load into editor
-            </button>
-          </div>
+            </Button>
+          </Card>
         )}
 
-        {error && (
-          <p className="mb-4 rounded-md border border-[--color-danger]/40 bg-[--color-danger]/5 p-3 text-sm text-[--color-danger]">
-            {error}
-          </p>
-        )}
+        {error && <Note tone="error">{error}</Note>}
 
         {isLoading && <Note>Loading…</Note>}
         {!isLoading && saved.length === 0 && (
-          <Note>
+          <Note icon="◫">
             No saved playbooks yet. Create one here, or run{" "}
-            <code>pnpm --filter @firedrill/agent playbook &lt;file&gt; --save</code>.
+            <code className="font-mono text-xs">
+              pnpm --filter @firedrill/agent playbook &lt;file&gt; --save
+            </code>
+            .
           </Note>
         )}
 
         <div className="space-y-2">
           {saved.map((row) => (
-            <div
-              key={row.id}
-              className="flex items-start gap-3 rounded-lg border border-[--color-border] p-4"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => openSaved(row)}
-                    className="font-medium text-[--color-accent] hover:underline"
-                  >
-                    {row.name}
-                  </button>
-                  <span className="rounded bg-[--color-surface] px-1.5 py-0.5 text-[0.65rem] uppercase text-[--color-muted]">
-                    {row.source}
-                  </span>
+            <Card key={row.id} interactive>
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => openSaved(row)}
+                      className="font-medium transition hover:text-accent-hi"
+                    >
+                      {row.name}
+                    </button>
+                    <Chip
+                      className={
+                        row.source === "ai"
+                          ? "border-accent/30 text-accent-hi"
+                          : ""
+                      }
+                    >
+                      {row.source}
+                    </Chip>
+                  </div>
+                  {row.description && (
+                    <p className="mt-1.5 text-sm leading-relaxed text-muted">
+                      {row.description}
+                    </p>
+                  )}
+                  <p className="mt-2 text-xs text-faint">
+                    updated {new Date(row.updated_at).toLocaleString()}
+                  </p>
                 </div>
-                {row.description && (
-                  <p className="mt-1 text-sm text-[--color-muted]">{row.description}</p>
-                )}
+                <div className="flex shrink-0 gap-1">
+                  <Button size="sm" variant="secondary" onClick={() => openSaved(row)}>
+                    Open
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => remove(row)}
+                    disabled={!canEdit}
+                  >
+                    Delete
+                  </Button>
+                </div>
               </div>
-              <button
-                onClick={() => remove(row)}
-                disabled={!canEdit}
-                className="text-xs text-[--color-muted] hover:text-[--color-danger] disabled:opacity-40"
-              >
-                Delete
-              </button>
-            </div>
+            </Card>
           ))}
         </div>
       </Page>
@@ -366,73 +392,66 @@ export function PlaybooksPage() {
   return (
     <Page
       title={editingId ? "Edit playbook" : "New playbook"}
-      subtitle="Everything on the right is a real dry run — the same expansion the agent uses."
+      subtitle="Everything on the right is a real dry run — the same expansion the agent uses, so the preview cannot drift from what actually runs."
+      wide
     >
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <button
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="ghost"
           onClick={() => {
             setDraft(null);
             setEditingId(null);
           }}
-          className="rounded-md border border-[--color-border] px-3 py-1.5 text-sm hover:bg-[--color-surface]"
         >
           ← Back
-        </button>
+        </Button>
         <div className="ml-auto flex flex-wrap gap-2">
-          <button
-            onClick={download}
-            className="rounded-md border border-[--color-border] px-3 py-1.5 text-sm hover:bg-[--color-surface]"
-          >
+          <Button variant="secondary" onClick={download}>
             Download YAML
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="secondary"
             onClick={save}
             disabled={busy || running || !canEdit}
-            className="rounded-md border border-[--color-border] px-3 py-1.5 text-sm hover:bg-[--color-surface] disabled:opacity-50"
           >
-            {busy ? "Saving…" : willOverwrite ? "Overwrite in library" : "Save to library"}
-          </button>
-          <button
+            {busy && <Spinner />}
+            {busy ? "Saving…" : willOverwrite ? "Overwrite playbook" : "Save playbook"}
+          </Button>
+          <Button
+            variant="primary"
             onClick={run}
             disabled={busy || running || !canEdit}
-            className="inline-flex items-center gap-2 rounded-md bg-[--color-accent] px-4 py-1.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
           >
             {running ? (
               <>
-                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                {stage ?? "Starting"}…
+                <Spinner />
+                {stageLabel(stage)}…
                 {progress && ` (${progress.index}/${progress.total})`}
               </>
             ) : (
-              "Run now"
+              "Run now →"
             )}
-          </button>
+          </Button>
         </div>
       </div>
 
-      {note && (
-        <p className="mb-4 rounded-md border border-[--color-accent]/40 bg-[--color-accent]/5 p-3 text-sm">
-          ✓ {note}
-        </p>
-      )}
-      {(error || runError) && (
-        <p className="mb-4 rounded-md border border-[--color-danger]/40 bg-[--color-danger]/5 p-3 text-sm text-[--color-danger]">
-          {error ?? runError}
-        </p>
-      )}
+      {note && <Note tone="ok" icon="✓">{note}</Note>}
+      {(error || runError) && <Note tone="error">{error ?? runError}</Note>}
       {running && (
-        <p className="mb-4 rounded-md border border-[--color-accent]/40 bg-[--color-accent]/5 p-3 text-sm">
-          Running{stage ? ` — ${stage}` : ""}
-          {progress ? ` (experiment ${progress.index} of ${progress.total})` : ""}. The
-          agent must be running to pick this up. Jumping to the live timeline as
-          soon as the plan lands…
-        </p>
+        <Note>
+          <span className="text-accent-hi">{stageLabel(stage)}</span>
+          {progress
+            ? ` — experiment ${progress.index} of ${progress.total}.`
+            : "."}{" "}
+          The agent must be running to pick this up. Jumping to the live timeline
+          as soon as the plan lands…
+        </Note>
       )}
       {willOverwrite && !running && (
-        <p className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm text-amber-500">
+        <div className="rounded-xl border border-warn/30 bg-warn/8 p-4 text-sm text-warn">
           A playbook named “{draft.metadata.name}” already exists — saving will
-          overwrite it. Rename it above to keep both.
-        </p>
+          overwrite it. Rename it below to keep both.
+        </div>
       )}
 
       <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr]">
@@ -519,7 +538,9 @@ export function PlaybooksPage() {
               title="Experiments"
               description="Ordered least → most disruptive, so a drill stopped early still produced signal."
               actions={
-                <button
+                <Button
+                  size="sm"
+                  variant="secondary"
                   onClick={() => {
                     const base = blankPlaybook(discovered).spec.steps![0];
                     patchSpec({
@@ -529,10 +550,9 @@ export function PlaybooksPage() {
                       ],
                     });
                   }}
-                  className="rounded-md border border-[--color-border] px-2.5 py-1 text-xs hover:bg-[--color-surface]"
                 >
                   + Add experiment
-                </button>
+                </Button>
               }
             >
               <div className="space-y-3">
@@ -674,27 +694,28 @@ export function PlaybooksPage() {
 
         {/* ── preview + YAML ── */}
         <div className="space-y-4 lg:sticky lg:top-4 lg:self-start">
-          <div className="rounded-lg border border-[--color-border] p-4">
+          <Card>
             <PlaybookPreview playbook={draft} discovered={discovered} />
-          </div>
+          </Card>
 
-          <div className="rounded-lg border border-[--color-border] p-4">
+          <Card>
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-sm font-semibold">YAML</h2>
               <button
                 onClick={() => void navigator.clipboard.writeText(yaml)}
-                className="text-xs text-[--color-accent] hover:underline"
+                className="text-xs text-accent-hi transition hover:underline"
               >
                 Copy
               </button>
             </div>
-            <pre className="max-h-96 overflow-auto rounded bg-[--color-surface] p-3 text-[0.7rem] leading-relaxed">
+            <pre className="max-h-96 overflow-auto rounded-lg border border-border bg-bg p-3 font-mono text-[0.7rem] leading-relaxed text-muted">
               {yaml}
             </pre>
-            <p className="mt-2 text-xs text-[--color-muted]">
-              Commit this to <code>playbooks/</code> to run it from CI or the CLI.
+            <p className="mt-2 text-xs text-faint">
+              Commit this to <code className="font-mono">playbooks/</code> to run
+              it from CI or the CLI.
             </p>
-          </div>
+          </Card>
         </div>
       </div>
     </Page>
@@ -713,21 +734,13 @@ function ModeButton({
   return (
     <button
       onClick={onClick}
-      className={`rounded-md border px-3 py-1.5 text-sm transition ${
+      className={`rounded-lg border px-3.5 py-2 text-sm transition ${
         active
-          ? "border-[--color-accent] bg-[--color-accent]/10 text-[--color-accent]"
-          : "border-[--color-border] text-[--color-muted] hover:bg-[--color-surface]"
+          ? "border-accent/45 bg-accent/12 font-medium text-accent-hi shadow-[0_0_24px_-10px_var(--color-accent)]"
+          : "border-border text-muted hover:border-border-strong hover:text-fg"
       }`}
     >
       {label}
     </button>
-  );
-}
-
-function Note({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="rounded-lg border border-dashed border-[--color-border] p-8 text-sm text-[--color-muted]">
-      {children}
-    </div>
   );
 }

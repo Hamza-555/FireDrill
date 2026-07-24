@@ -61,20 +61,29 @@ export function PlaybookPreview({
     <div className="space-y-3">
       <div className="flex items-center gap-2">
         <h2 className="text-sm font-semibold">Dry run</h2>
-        <span className="rounded bg-[--color-surface] px-1.5 py-0.5 font-mono text-[0.65rem] uppercase text-[--color-muted]">
-          {view.mode}
+        <span
+          className={`rounded-full border px-2 py-0.5 text-[0.65rem] font-medium uppercase tracking-wide ${
+            view.mode === "ai"
+              ? "border-accent/30 bg-accent/10 text-accent-hi"
+              : "border-border bg-elevated text-muted"
+          }`}
+        >
+          {view.mode === "ai" ? "AI-planned" : "explicit"}
+        </span>
+        <span className="ml-auto text-xs text-faint">
+          nothing is injected
         </span>
       </div>
 
       {view.blocked && (
-        <p className="rounded-md border border-[--color-danger]/40 bg-[--color-danger]/5 p-2.5 text-xs text-[--color-danger]">
+        <p className="rounded-lg border border-danger/30 bg-danger/8 p-3 text-xs leading-relaxed text-danger">
           {view.blocked}
         </p>
       )}
 
-      <div className="text-xs text-[--color-muted]">
+      <div className="text-xs text-faint">
         Targets ({view.targets.length}):{" "}
-        <span className="text-[--color-fg]">
+        <span className="text-muted">
           {view.targets.join(", ") || "—"}
         </span>
       </div>
@@ -85,32 +94,38 @@ export function PlaybookPreview({
             {view.expansion.experiments.map((e, i) => (
               <li
                 key={`${e.service_name}-${e.action_type}-${i}`}
-                className="rounded-md border border-[--color-border] p-2.5 text-xs"
+                className="rounded-lg border border-border bg-elevated/50 p-3 text-xs"
               >
                 <div className="flex items-center gap-2">
+                  <span
+                    aria-hidden
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-elevated text-[0.6rem] tabular-nums text-faint"
+                  >
+                    {i + 1}
+                  </span>
                   <span className="font-medium">{e.service_name}</span>
-                  <code className="rounded bg-[--color-surface] px-1 py-0.5">
+                  <code className="rounded bg-ember/12 px-1.5 py-0.5 font-mono text-ember">
                     {e.action_type}
                   </code>
                 </div>
-                <div className="mt-1 font-mono text-[0.7rem] text-[--color-muted]">
+                <div className="mt-1.5 font-mono text-[0.7rem] text-faint">
                   {JSON.stringify(e.params)}
                 </div>
-                <div className="mt-1">
+                <div className="mt-1.5 text-muted">
                   {e.expected_detection.should_alert ? (
                     <>
                       expect{" "}
-                      <span className="text-[--color-accent]">
+                      <span className="font-medium text-accent-hi">
                         {e.expected_detection.expected_alert_name ?? "any alert"}
                       </span>{" "}
                       within {e.expected_detection.max_time_to_detect_s}s
                     </>
                   ) : (
-                    <span className="text-[--color-muted]">
+                    <span className="text-faint">
                       no alert expected (accepted blind spot)
                     </span>
                   )}
-                  <span className="text-[--color-muted]">
+                  <span className="text-faint">
                     {" "}
                     via {e.expected_detection.expected_signals.join("/")}
                   </span>
@@ -120,46 +135,75 @@ export function PlaybookPreview({
           </ol>
 
           {view.expansion.experiments.length === 0 && (
-            <p className="rounded-md border border-dashed border-[--color-border] p-3 text-xs text-[--color-muted]">
+            <p className="rounded-lg border border-dashed border-border-strong p-3 text-xs text-faint">
               No experiments yet — add a step with at least one runnable target.
             </p>
           )}
 
-          <p
-            className={`text-xs ${
-              total > guardrail ? "text-[--color-danger]" : "text-[--color-muted]"
-            }`}
-          >
-            Total injected fault: {total}s (guardrail {guardrail}s)
+          {/* The guardrail as a bar: "how close am I to the ceiling" is a
+              proportion question, and a number alone doesn't answer it. */}
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between text-xs">
+              <span className="text-faint">Total injected fault</span>
+              <span
+                className={`tabular-nums ${
+                  total > guardrail
+                    ? "font-medium text-danger"
+                    : "text-muted"
+                }`}
+              >
+                {total}s / {guardrail}s
+              </span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-elevated">
+              <div
+                className="h-full rounded-full transition-all duration-500"
+                style={{
+                  width: `${Math.min(100, (total / Math.max(1, guardrail)) * 100)}%`,
+                  background:
+                    total > guardrail
+                      ? "var(--color-danger)"
+                      : "var(--color-ember)",
+                }}
+              />
+            </div>
             {view.expansion.experiments.length > 0 && (
-              <> · {view.expansion.experiments.length} experiment(s), run one at a time</>
+              <p className="text-xs text-faint">
+                {view.expansion.experiments.length} experiment
+                {view.expansion.experiments.length === 1 ? "" : "s"}, run one at
+                a time.
+              </p>
             )}
-          </p>
+          </div>
         </>
       )}
 
       {view.mode === "ai" && (
-        <div className="space-y-1.5 text-xs">
-          <p className="text-[--color-muted]">The planner may choose from:</p>
+        <div className="space-y-2 text-xs">
+          <p className="text-faint">The planner may choose from:</p>
           {Object.entries(view.runnable).map(([action, list]) => (
-            <div key={action}>
-              <code className="rounded bg-[--color-surface] px-1 py-0.5">
+            <div key={action} className="flex flex-wrap items-baseline gap-1.5">
+              <code className="rounded bg-ember/12 px-1.5 py-0.5 font-mono text-ember">
                 {action}
-              </code>{" "}
-              <span className="text-[--color-muted]">{list.join(", ")}</span>
+              </code>
+              <span className="text-muted">{list.join(", ")}</span>
             </div>
           ))}
-          <p className="pt-1 text-[--color-muted]">
-            Max {playbook.spec.plan.max_experiments} experiment(s).
+          <p className="pt-1 text-faint">
+            Max {playbook.spec.plan.max_experiments} experiment
+            {playbook.spec.plan.max_experiments === 1 ? "" : "s"}.
           </p>
         </div>
       )}
 
       {view.expansion?.warnings.length ? (
-        <div className="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5">
-          <p className="text-xs font-medium text-amber-500">Warnings</p>
+        <div className="space-y-1 rounded-lg border border-warn/30 bg-warn/8 p-3">
+          <p className="text-xs font-medium text-warn">
+            {view.expansion.warnings.length} warning
+            {view.expansion.warnings.length === 1 ? "" : "s"}
+          </p>
           {view.expansion.warnings.map((w) => (
-            <p key={w} className="text-xs text-amber-500/90">
+            <p key={w} className="text-xs leading-relaxed text-warn/90">
               {w}
             </p>
           ))}

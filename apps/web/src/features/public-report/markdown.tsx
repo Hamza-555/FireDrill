@@ -108,14 +108,14 @@ function parseBlocks(md: string): Block[] {
 function Block({ block }: { block: Block }) {
   switch (block.kind) {
     case "hr":
-      return <hr className="border-[--color-border]" />;
+      return <hr className="border-border" />;
     case "heading": {
       const cls =
         block.level === 1
-          ? "text-2xl font-semibold tracking-tight"
+          ? "text-3xl font-semibold tracking-[-0.02em]"
           : block.level === 2
-            ? "mt-2 text-lg font-semibold tracking-tight"
-            : "text-sm font-semibold uppercase tracking-wide text-[--color-muted]";
+            ? "mt-4 border-b border-border pb-2 text-xl font-semibold tracking-[-0.01em]"
+            : "text-[0.8rem] font-semibold uppercase tracking-[0.08em] text-muted";
       const inner = <Inline text={block.text} />;
       if (block.level === 1) return <h1 className={cls}>{inner}</h1>;
       if (block.level === 2) return <h2 className={cls}>{inner}</h2>;
@@ -123,17 +123,19 @@ function Block({ block }: { block: Block }) {
     }
     case "paragraph":
       return (
-        <p className="text-sm leading-relaxed text-[--color-fg]">
+        <p className="text-sm leading-relaxed text-fg">
           <Inline text={block.text} />
         </p>
       );
     case "list":
       return (
-        <ul className="space-y-1.5 text-sm">
+        <ul className="space-y-2 text-sm leading-relaxed">
           {block.items.map((it, i) => (
-            <li key={i} className="flex gap-2">
-              <span className="text-[--color-muted]">•</span>
-              <span>
+            <li key={i} className="flex gap-2.5">
+              <span aria-hidden className="mt-1.5 text-accent-hi">
+                ▪
+              </span>
+              <span className="min-w-0">
                 <Inline text={it} />
               </span>
             </li>
@@ -142,25 +144,25 @@ function Block({ block }: { block: Block }) {
       );
     case "table":
       return (
-        <div className="overflow-x-auto rounded-lg border border-[--color-border]">
+        <div className="overflow-x-auto rounded-xl border border-border bg-surface/50">
           <table className="w-full text-sm">
-            <thead className="border-b border-[--color-border] text-left text-[--color-muted]">
-              <tr>
+            <thead className="text-left">
+              <tr className="border-b border-border">
                 {block.headers.map((h, i) => (
-                  <th key={i} className="px-4 py-2.5 font-medium">
+                  <th
+                    key={i}
+                    className="px-4 py-3 text-[0.7rem] font-medium uppercase tracking-[0.08em] text-faint"
+                  >
                     <Inline text={h} />
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-border">
               {block.rows.map((row, r) => (
-                <tr
-                  key={r}
-                  className="border-b border-[--color-border] last:border-0"
-                >
+                <tr key={r} className="transition hover:bg-elevated/40">
                   {row.map((cell, c) => (
-                    <td key={c} className="px-4 py-2.5">
+                    <td key={c} className="px-4 py-3 align-top">
                       <Inline text={cell} />
                     </td>
                   ))}
@@ -193,7 +195,7 @@ function Inline({ text }: { text: string }): ReactNode {
       nodes.push(
         <code
           key={key++}
-          className="rounded bg-[--color-surface] px-1 py-0.5 text-xs"
+          className="rounded bg-elevated px-1.5 py-0.5 font-mono text-xs"
         >
           {tok.slice(1, -1)}
         </code>,
@@ -206,7 +208,7 @@ function Inline({ text }: { text: string }): ReactNode {
           href={link[2]}
           target="_blank"
           rel="noreferrer noopener"
-          className="text-[--color-accent] hover:underline"
+          className="text-accent-hi underline-offset-2 transition hover:underline"
         >
           {link[1]}
         </a>,

@@ -17,17 +17,17 @@ export function Field({
 }) {
   return (
     <label className={`flex flex-col gap-1 ${className}`}>
-      <span className="text-[0.65rem] font-medium uppercase tracking-wide text-[--color-muted]">
+      <span className="text-[0.65rem] font-medium uppercase tracking-[0.1em] text-muted">
         {label}
       </span>
       {children}
-      {hint && <span className="text-xs text-[--color-muted]">{hint}</span>}
+      {hint && <span className="text-xs text-faint">{hint}</span>}
     </label>
   );
 }
 
 const inputCls =
-  "rounded-md border border-[--color-border] bg-[--color-bg] px-2.5 py-1.5 text-sm outline-none focus:border-[--color-accent] disabled:opacity-50";
+  "rounded-lg border border-border bg-bg px-2.5 py-2 text-sm outline-none transition placeholder:text-faint hover:border-border-strong focus:border-accent/60 disabled:opacity-50";
 
 export function TextInput({
   value,
@@ -105,7 +105,7 @@ export function NumberInput({
         }}
         className={`${inputCls} w-28`}
       />
-      {suffix && <span className="text-xs text-[--color-muted]">{suffix}</span>}
+      {suffix && <span className="text-xs text-faint">{suffix}</span>}
     </span>
   );
 }
@@ -151,12 +151,12 @@ export function Toggle({
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-4 w-4 accent-[--color-accent]"
+        className="mt-0.5 h-4 w-4 accent-accent"
       />
       <span>
         <span className="text-sm">{label}</span>
         {hint && (
-          <span className="block text-xs text-[--color-muted]">{hint}</span>
+          <span className="block text-xs text-faint">{hint}</span>
         )}
       </span>
     </label>
@@ -175,12 +175,14 @@ export function Section({
   actions?: ReactNode;
 }) {
   return (
-    <section className="rounded-lg border border-[--color-border] p-4">
-      <div className="mb-3 flex items-start justify-between gap-3">
+    <section className="rounded-xl border border-border bg-surface/70 p-4 backdrop-blur-sm">
+      <div className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold">{title}</h2>
           {description && (
-            <p className="mt-0.5 text-xs text-[--color-muted]">{description}</p>
+            <p className="mt-1 text-xs leading-relaxed text-faint">
+              {description}
+            </p>
           )}
         </div>
         {actions}
