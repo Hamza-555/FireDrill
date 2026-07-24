@@ -70,12 +70,18 @@ fi
   echo "$MARKER"
   echo "DEMO_VERSION=$DEMO_IMAGE_VERSION"
   echo "SIGNOZ_OTLP_ENDPOINT=$SIGNOZ_OTLP_ENDPOINT"
-  # SigNoz owns host :8080 on self-hosted, so move the demo storefront to :8081.
-  # ENVOY_PORT is the demo's single knob: it drives both the frontend-proxy
-  # published+listen port and load-generator's target (frontend-proxy:$ENVOY_PORT),
-  # so everything stays consistent. Storefront then lives at http://localhost:8081.
-  echo "ENVOY_PORT=8081"
 } >> "$DEMO_DIR/.env"
+
+# SigNoz owns host :8080 on self-hosted, so move the demo storefront to :8081
+# (http://localhost:8081). This MUST be an in-place edit of the upstream
+# definition, not an append: .env interpolation is positional, and the demo
+# derives FRONTEND_PROXY_ADDR=frontend-proxy:${ENVOY_PORT} and then
+# K6_TARGET_URL=http://${FRONTEND_PROXY_ADDR} from it. Appending
+# ENVOY_PORT=8081 at EOF moves only the listener — every client keeps dialing
+# 8080, which takes the whole storefront down (load-generator gets connection
+# refused, so checkout/cart/payment/currency emit no telemetry at all and
+# recon finds a fraction of the system). Idempotent: re-runs match nothing.
+sed -i 's/^ENVOY_PORT=8080/ENVOY_PORT=8081/' "$DEMO_DIR/.env"
 
 echo "==> Wrote image version + OTLP endpoint ($SIGNOZ_OTLP_ENDPOINT) + ENVOY_PORT=8081 to demo/.env"
 
