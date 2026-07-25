@@ -42,17 +42,26 @@ packages/shared    zod schemas — SINGLE source of truth for DB rows, API paylo
                    and LLM structured outputs. Change here first, always.
 packages/otel      sdk.ts (per-service bootstrap), genai.ts (withLLMSpan wrapper)
 packages/signoz    ALL SigNoz access: mcp-client, query-builder, topology,
-                   alerts (read+write), dashboards (write)
+                   alerts (read+write), dashboards (write), self-dashboard
+                   (the board the agent builds about its own GenAI spans)
 apps/web           SaaS frontend (features/ = one folder per module)
 apps/agent         red-team pipeline 01-recon → 06-remediate, report.ts, cost.ts
 apps/runner        chaos executor. 7 whitelisted actions in two families:
                    app-level via flagd (latency, errors) and container-level via
                    Docker (kill-restart, cpu-stress, pause, memory-pressure,
                    network-partition). Serves GET /capabilities.
-supabase/          migrations 0001–0011 + seed
+supabase/          migrations 0001–0012 + seed
+scripts/           pnpm db:migrate (ledger + --baseline), pnpm db:seed
+playbooks/         committed YAML drills, incl. telemetry-blackout (flagship)
 ```
 
-## Data model (migrations 0001–0011)
+The five agents (Recon / Planner / Chaos / Audit / Remediation) are declared
+once in `packages/shared/agents.ts`: the agent stamps those ids onto event rows
+and GenAI spans, the web renders them. Two of them call no LLM, deliberately —
+recon derives a graph from traces and chaos executes a whitelisted action, and
+neither is a judgment call. Do not "upgrade" them to reasoning agents.
+
+## Data model (migrations 0001–0012)
 
 - `orgs`, `org_members(role: admin|operator|viewer)` — RLS on org_id on EVERY table.
 - `services(org_id, name, signoz_service_name, resilience_score, observability_score)`
@@ -117,6 +126,23 @@ validated by zod schemas from `packages/shared`.
   and gets committed same day.
 - **Migration/refactor file output**: when generating files, explicitly label
   each as NEW (create fresh) or REPLACE (overwrite existing).
+- **Never propose a fix that cannot work.** A rule that reads as coverage and
+  can never fire is worse than an admitted gap, because someone stops looking.
+  Measured, so it is not re-litigated: SigNoz threshold rules evaluate over
+  data, and when volume reaches ZERO the query returns no series at all — not a
+  low value. A `span_count < N` rule sat inactive through a 3.5-minute total
+  collector outage, with and without `alertOnAbsent`, and the collector's own
+  `otelcol_receiver_accepted_spans` metric has matching gaps because it ships
+  through the collector that died. So: no below-threshold rule can detect
+  something going silent. Alert on the CALLERS' errors, which produce data; for
+  a full telemetry blackout the only honest remediation is a config_suggestion
+  describing an out-of-band dead-man's switch.
+- **The audit cites only measured numbers.** Template `observed_reality` text
+  is history from other runs and is labelled as such in the prompt. It leaked
+  once — an auditor reported another experiment's caller errors as this run's
+  results, identically across two runs, because two templates shared an
+  action_type and the wrong one resolved. Use `templateForTarget`, not
+  `templateFor`, wherever the target is known.
 
 ## 5-day phase plan
 
