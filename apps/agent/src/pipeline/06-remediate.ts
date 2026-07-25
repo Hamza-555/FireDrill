@@ -155,6 +155,19 @@ export async function runRemediate(
     // approving it would just idempotently return the existing rule. Drop it
     // so a re-run after remediation stops proposing last run's fix again.
     if (r.action_type === "create_alert") {
+      // Detection already worked — this fault IS covered, so a new rule adds
+      // noise, not coverage. The prompt says so too, but the "alert on the
+      // caller" rule outranked it in practice: a run where HighErrorRate-ad
+      // fired in 255s still proposed a second alert on frontend, which is
+      // exactly the endless-accumulation loop the dedupe below exists to stop.
+      // Prompts are guidance; convergence has to be mechanical.
+      if (alertFired) {
+        console.warn(
+          `remediate: "${(r.payload as { alert_name?: string }).alert_name}" dropped — ` +
+            `detection already worked for this fault`,
+        );
+        continue;
+      }
       const name = (r.payload as { alert_name?: string }).alert_name;
       if (name && existingNames.has(name)) {
         console.warn(
@@ -326,6 +339,25 @@ export async function applyRemediation(
   }
 }
 
+// Caller rates, so an alert placed on a caller can be sized from the caller's
+// own numbers rather than the target's.
+function callerBlock(
+  callers: unknown,
+  perMin: (v: unknown) => string,
+): string {
+  const rows = Array.isArray(callers) ? callers : [];
+  if (!rows.length) return "\nCallers: none known (this is an entry point).";
+  const body = rows
+    .map(
+      (c: any) =>
+        `  ${c.service}: requests ${c.request_count_before}->${c.request_count_during}, ` +
+        `error spans ${c.error_count_before}->${c.error_count_during} ` +
+        `(${perMin(c.error_count_during)} per 60s during)`,
+    )
+    .join("\n");
+  return `\nCALLERS of this service — if the target went quiet and a caller errored, alert on the caller and size it from these:\n${body}`;
+}
+
 // Count metrics are totals over a window, so a threshold is only meaningful
 // relative to the window it is evaluated over. The observation measured N
 // errors across the whole fault (duration_s, e.g. 180s), but the alert
@@ -348,12 +380,22 @@ function retargetCountThreshold(
   if (!COUNT_METRICS.has(metric) || !impact || !durationS) return;
 
   const evalWindowS = Number(payload.eval_window_s) || 60;
+
+  // An alert may be placed on a CALLER rather than the target (kill-restart:
+  // the target emits nothing, the caller errors). Size it from that service's
+  // own numbers — the target's counts would be meaningless, usually zero.
+  const callers = Array.isArray(impact.callers) ? (impact.callers as any[]) : [];
+  const caller = callers.find((c) => c?.service === payload.service_name);
+  const source = caller ?? impact;
+
   const during = Number(
     metric === "error_count"
-      ? impact.error_count_during
+      ? (source as any).error_count_during
       : impact.error_log_count_during,
   );
-  const before = Number(metric === "error_count" ? impact.error_count_before : 0);
+  const before = Number(
+    metric === "error_count" ? (source as any).error_count_before : 0,
+  );
   if (!Number.isFinite(during) || during <= 0) return;
 
   const scale = evalWindowS / durationS;
@@ -438,10 +480,22 @@ but no one was watching them — to stand up a focused board for this service.
 Each panel is { title, signal: "traces"|"logs"|"metrics", metric }. For traces
 use a metric token like "p99_latency_ms" or "error_count"; for logs use
 "error_log_count"; for metrics use a real metric name (e.g. "system.cpu.time").
-Set service_name to "${serviceName}". 2–4 panels; pair it with the alert.
+Set service_name to "${serviceName}" for the dashboard. 2–4 panels; pair it
+with the alert.
 
 Use config_suggestion for resilience gaps you can't fix by adding monitoring
 (e.g. "add a timeout + retry to this dependency").
+
+WHEN THE SIGNAL LANDED ON A CALLER, ALERT ON THE CALLER. Compare the target's
+own numbers against the caller rows and put the alert wherever the movement
+actually is, setting service_name to that service and saying so in the
+rationale. Two common shapes:
+  - the target went quiet (requests collapsing toward zero, no errors of its
+    own) while a caller errored — an outage, visible only upstream;
+  - the target's latency barely moved while a caller's p99 jumped — the delay
+    is being served in front of it (a proxy or gateway).
+An alert on a service whose numbers never move can never fire; that is the
+trap this rule exists to avoid.
 
 Be terse: propose AT MOST 2 fixes total and keep each rationale to one short
 sentence. No preamble. Proposing NOTHING is a valid answer — when detection
@@ -483,7 +537,8 @@ function buildUserPrompt(
 
 PER 60s EVAL WINDOW — size count thresholds against these, not the totals:
   error spans: ${perMin(i.error_count_before)} -> ${perMin(i.error_count_during)} per 60s
-  error logs:  ${perMin(i.error_log_count_during)} per 60s`
+  error logs:  ${perMin(i.error_log_count_during)} per 60s
+${callerBlock(i.callers, perMin)}`
     : "No measured impact facts available.";
 
   const expectedName = ctx.expected?.expected_alert_name;

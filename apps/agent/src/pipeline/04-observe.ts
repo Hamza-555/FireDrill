@@ -26,6 +26,7 @@ import { db, logEvent } from "../lib/db";
 
 interface ExperimentRow {
   id: string;
+  org_id: string;
   started_at: string | null;
   params: { duration_s?: number };
   expected_detection: {
@@ -34,6 +35,10 @@ interface ExperimentRow {
   };
   service: { signoz_service_name: string } | null;
 }
+
+// Cap on how many upstream callers we record. Bounds prompt size on a hub
+// service; callers are ordered by traffic so the busiest survive the cut.
+const MAX_CALLERS = 4;
 
 export interface ObserveOptions {
   pollIntervalMs?: number;
@@ -54,7 +59,7 @@ export async function runObserve(
   const { data: exp, error } = await supabase
     .from("experiments")
     .select(
-      "id, started_at, params, expected_detection, service:services(signoz_service_name)",
+      "id, org_id, started_at, params, expected_detection, service:services(signoz_service_name)",
     )
     .eq("id", experimentId)
     .single<ExperimentRow>();
@@ -85,11 +90,66 @@ export async function runObserve(
       : null;
   }
 
-  // Baseline: an equal-length window immediately before injection.
-  const before = await queryTraceStats(
-    { startMs: startedMs - durationS * 1000, endMs: startedMs },
-    serviceName,
-  );
+  // Who calls this service? From the recon topology. Needed because a fault
+  // can be invisible on the service it hits (kill a container and it stops
+  // emitting entirely) while its callers light up with connection errors.
+  const { data: edges } = await supabase
+    .from("topology_edges")
+    .select("from_service")
+    .eq("org_id", exp.org_id)
+    .eq("to_service", serviceName);
+  const callerNames = [
+    ...new Set((edges ?? []).map((e) => e.from_service as string)),
+  ].filter((s) => s !== serviceName);
+
+  // Every service name we know about, longest first. Used to work out which
+  // service a firing alert is actually ABOUT — see isRelevantAlert.
+  const { data: allServices } = await supabase
+    .from("services")
+    .select("signoz_service_name")
+    .eq("org_id", exp.org_id);
+  const knownServices = (allServices ?? [])
+    .map((s) => s.signoz_service_name as string)
+    .sort((a, b) => b.length - a.length);
+
+  // Which service is this alert about?
+  //
+  // Longest match wins, and that is the whole point: "frontend-web-high-p99"
+  // starts with BOTH "frontend" and "frontend-web", and picking the short one
+  // would attribute a frontend-web alert to frontend. Falls back to an exact
+  // label value, since a rule may be named without its service.
+  const alertSubject = (a: ActiveAlert): string | null => {
+    const name = a.name.toLowerCase();
+    const byName = knownServices.find((s) => name.startsWith(s.toLowerCase()));
+    if (byName) return byName;
+    const values = new Set(Object.values(a.labels ?? {}));
+    return knownServices.find((s) => values.has(s)) ?? null;
+  };
+
+  // An alert only counts as DETECTING this fault if it is plausibly about it:
+  // the rule we expected, or a rule on the target or one of its callers.
+  //
+  // Without this, any unrelated rule that happened to be firing claimed the
+  // detection. Observed live: an errors experiment on product-catalog — which
+  // pushed the target's error rate to 68.8% and drove 983 error spans through
+  // frontend — was recorded as "detected" by frontend-web-high-p99-latency, a
+  // flapping LATENCY rule on a different service, while the p99 it watches had
+  // actually gone DOWN. That turns the product's central claim (did monitoring
+  // notice?) into a coin toss, and hides the real blind spot.
+  const relevantServices = new Set([serviceName, ...callerNames]);
+  const isRelevantAlert = (a: ActiveAlert): boolean => {
+    if (expectedAlertName !== null && a.name === expectedAlertName) return true;
+    const subject = alertSubject(a);
+    return subject !== null && relevantServices.has(subject);
+  };
+
+  // Baseline: an equal-length window immediately before injection. Unfiltered
+  // so one query covers the target AND its callers — still Query 1 of 3, just
+  // without the service predicate, rather than a query per service.
+  const before = await queryTraceStats({
+    startMs: startedMs - durationS * 1000,
+    endMs: startedMs,
+  });
 
   // Poll active alerts across the window; keep the earliest firing that starts
   // at/after injection. An expected-name match always outranks an unrelated
@@ -100,6 +160,7 @@ export async function runObserve(
     for (const a of alerts) {
       const at = a.activeAtMs ?? Date.now();
       if (at < startedMs - pollIntervalMs) continue; // pre-existing firing
+      if (!isRelevantAlert(a)) continue; // about some other service entirely
       const current: ActiveAlert | null = firstAlert;
       const aMatches = expectedAlertName !== null && a.name === expectedAlertName;
       const curMatches =
@@ -147,10 +208,7 @@ export async function runObserve(
   noteAlerts(await listActiveAlerts().catch(() => []));
 
   // Impact during the fault.
-  const during = await queryTraceStats(
-    { startMs: startedMs, endMs: duringEndMs },
-    serviceName,
-  );
+  const during = await queryTraceStats({ startMs: startedMs, endMs: duringEndMs });
   const errorLogCount = await queryErrorLogCount(
     { startMs: startedMs, endMs: duringEndMs },
     serviceName,
@@ -166,6 +224,7 @@ export async function runObserve(
       p99_latency_ms_before: pick(before, serviceName)?.p99LatencyMs ?? 0,
       p99_latency_ms_during: pick(during, serviceName)?.p99LatencyMs ?? 0,
       error_log_count_during: errorLogCount,
+      callers: callerImpact(callerNames, before, during),
       request_count_before: pick(before, serviceName)?.requestCount ?? 0,
       request_count_during: pick(during, serviceName)?.requestCount ?? 0,
       error_count_before: pick(before, serviceName)?.errorCount ?? 0,
@@ -203,6 +262,34 @@ export async function runObserve(
   }
 
   return facts;
+}
+
+// Build the per-caller before/during rows, busiest first, capped. Callers with
+// no traffic in either window are dropped — they add prompt noise, not signal.
+function callerImpact(
+  names: string[],
+  before: Array<{ service: string }>,
+  during: Array<{ service: string }>,
+) {
+  return names
+    .map((service) => {
+      const b = pick(before, service);
+      const d = pick(during, service);
+      return {
+        service,
+        request_count_before: b?.requestCount ?? 0,
+        request_count_during: d?.requestCount ?? 0,
+        error_count_before: b?.errorCount ?? 0,
+        error_count_during: d?.errorCount ?? 0,
+        error_rate_before: b?.errorRate ?? 0,
+        error_rate_during: d?.errorRate ?? 0,
+        p99_latency_ms_before: b?.p99LatencyMs ?? 0,
+        p99_latency_ms_during: d?.p99LatencyMs ?? 0,
+      };
+    })
+    .filter((c) => c.request_count_before > 0 || c.request_count_during > 0)
+    .sort((a, b) => b.request_count_during - a.request_count_during)
+    .slice(0, MAX_CALLERS);
 }
 
 function pick(stats: Array<{ service: string }>, name: string) {

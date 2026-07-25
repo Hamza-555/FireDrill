@@ -11,6 +11,8 @@
 // hypothesis and expected_detection, so audit needs no direct SigNoz access.
 import {
   AuditOutput,
+  templateFor,
+  type ActionType,
   type AuditOutput as AuditOutputT,
 } from "@firedrill/shared";
 import type { LLMUsage } from "@firedrill/otel";
@@ -159,6 +161,18 @@ Read the raw counts, not just the rates: "0 of 4 requests failed" is weak
 evidence of anything, while "0 errors across 300 requests during a 50%%
 error-injection" means the fault likely never reached the service.
 
+SOME FAULTS ARE INVISIBLE ON THE SERVICE THEY HIT. Always compare the target's
+numbers against the caller rows and judge impact on wherever the signal
+actually landed. Two shapes to recognise:
+  - Killing a container makes it stop emitting entirely: the target shows
+    requests collapsing toward zero with zero errors. That is NOT "no impact",
+    it is an outage, and it is visible only on the callers that errored.
+  - An injected delay served by a proxy in front of the target leaves the
+    target's own latency flat while the caller's p99 jumps.
+In both cases monitoring that watches only the target's own error rate or
+latency is the blind spot — say so, and name the service where the signal
+really appeared.
+
 Be terse: produce AT MOST 2 findings, keep each title under ~8 words and each
 explanation to 1-2 sentences. Prefer a few sharp findings over many weak ones.`;
 
@@ -167,12 +181,31 @@ function buildUserPrompt(exp: ExperimentRow, facts: Facts): string {
   const d = facts.detection.body as Record<string, any>;
   const ed = exp.expected_detection as Record<string, any>;
 
+  // How this fault is KNOWN to behave, from the library. Without it the audit
+  // reasons from first principles about what a fault "should" do and reaches
+  // confident wrong conclusions — observed live: it declared that a 50% error
+  // injection "never reached the service" when the flag is a boolean whose
+  // measured yield is ~4%, and treated a killed container's zero error rate as
+  // evidence of health rather than of it having stopped emitting.
+  const template = templateFor(exp.action_type as ActionType);
+  const mechanics = template
+    ? `
+
+How this fault behaves (measured, not assumed)
+  mechanism:        ${template.mechanism}
+  signal lands on:  ${template.signal_lands_on}${
+    template.signal_lands_on === "callers"
+      ? " — the target goes QUIET by design; its own flat error rate is NOT evidence the fault failed"
+      : ""
+  }${template.observed_reality ? `\n  measured:         ${template.observed_reality}` : ""}`
+    : "";
+
   return `Experiment
   service:        ${exp.service?.signoz_service_name ?? "unknown"}
   action:         ${exp.action_type}
   params:         ${JSON.stringify(exp.params)}
   hypothesis:     ${exp.hypothesis}
-  expected alert: ${ed.should_alert ? `${ed.expected_alert_name ?? "(unnamed)"} within ${ed.max_time_to_detect_s}s` : "none expected"}
+  expected alert: ${ed.should_alert ? `${ed.expected_alert_name ?? "(unnamed)"} within ${ed.max_time_to_detect_s}s` : "none expected"}${mechanics}
 
 Measured impact
   requests:    ${num(i.request_count_before)} -> ${num(i.request_count_during)}
@@ -180,12 +213,27 @@ Measured impact
   error rate:  ${pct(i.error_rate_before)} -> ${pct(i.error_rate_during)}
   p99 latency: ${num(i.p99_latency_ms_before)}ms -> ${num(i.p99_latency_ms_during)}ms
   error logs (ERROR/FATAL severity) during: ${i.error_log_count_during ?? 0}
-
+${callerLines(i.callers)}
 Detection
   alert fired: ${facts.detection.alert_fired ? `YES — ${d.alert_name ?? "?"} in ${d.time_to_detect_s ?? "?"}s (matched expected: ${d.matched_expected_alert ?? false})` : "NO alert fired"}
   expected rule in SigNoz: ${describeRuleExistence(d.expected_alert_exists, ed.expected_alert_name)}
 
 Produce the findings.`;
+}
+
+// Upstream callers, so the model can see a fault that only shows one hop up.
+function callerLines(callers: unknown): string {
+  const rows = Array.isArray(callers) ? callers : [];
+  if (!rows.length) return "\nCallers of this service: none known (entry point).\n";
+  const body = rows
+    .map(
+      (c: any) =>
+        `  ${c.service}: requests ${c.request_count_before}->${c.request_count_during}, ` +
+        `error spans ${c.error_count_before}->${c.error_count_during}, ` +
+        `p99 ${num(c.p99_latency_ms_before)}ms->${num(c.p99_latency_ms_during)}ms`,
+    )
+    .join("\n");
+  return `\nCallers of this service (upstream impact):\n${body}\n`;
 }
 
 function describeRuleExistence(
