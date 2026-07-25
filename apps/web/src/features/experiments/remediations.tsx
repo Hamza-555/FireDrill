@@ -141,6 +141,9 @@ function RemediationCard({
 }) {
   const isPending = rem.approval_state === "pending";
   const inFlight = rem.approval_state === "approved"; // approved, awaiting agent
+  // A config_suggestion is a recommendation for the team's own code — there is
+  // no SigNoz write behind it, so it must not borrow the language of one.
+  const advisory = rem.action_type === "config_suggestion";
 
   return (
     // A fix awaiting a decision is the only thing on this page that needs the
@@ -150,7 +153,11 @@ function RemediationCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <Mono>{rem.action_type}</Mono>
-            <ApprovalPill state={rem.approval_state} size="sm" />
+            <ApprovalPill
+              state={rem.approval_state}
+              size="sm"
+              advisory={advisory}
+            />
           </div>
           <p className="mt-2 text-sm leading-relaxed text-fg">
             {summarizePayload(rem.action_type, rem.payload)}
@@ -184,7 +191,9 @@ function RemediationCard({
       {inFlight && (
         <div className="mt-3 flex items-center gap-2 border-t border-border pt-3 text-xs text-accent-hi">
           <Spinner />
-          Approved — the agent is writing this into SigNoz…
+          {advisory
+            ? "Approved — recording the decision…"
+            : "Approved — the agent is writing this into SigNoz…"}
         </div>
       )}
     </Card>
@@ -209,8 +218,17 @@ function ResultLine({ rem }: { rem: RemediationRow }) {
         </p>
       );
     }
-    const label =
-      res.alert_name ?? res.dashboard_title ?? res.note ?? "applied";
+    // Advisory fixes carry `note`, not an alert/dashboard identity: nothing was
+    // created, so say what actually happened rather than claiming a write.
+    if (rem.action_type === "config_suggestion") {
+      return (
+        <p className="mt-2 text-xs text-faint">
+          Accepted as a recommendation — no SigNoz change; this one is for your
+          codebase.
+        </p>
+      );
+    }
+    const label = res.alert_name ?? res.dashboard_title ?? "applied";
     return (
       <p className="mt-2 text-xs text-ok">
         Created in SigNoz — {String(label)}

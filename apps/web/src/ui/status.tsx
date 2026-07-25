@@ -51,6 +51,13 @@ const APPROVAL: Record<string, Tone> = {
   rejected: { label: "Rejected", color: "var(--color-faint)" },
 };
 
+// Advisory fixes (config_suggestion) have no write path — approving one accepts
+// a recommendation for the team to implement in their own code.
+const ADVISORY_APPROVAL: Record<string, Tone> = {
+  approved: { label: "Recording", color: "var(--color-accent-hi)", live: true },
+  applied: { label: "Accepted", color: "var(--color-ok)" },
+};
+
 // ── Audit run stage ───────────────────────────────────────────────────────
 // One color per pipeline stage, so a run in flight reads as a sequence of
 // distinct actors rather than one undifferentiated "loading".
@@ -124,14 +131,23 @@ export function SeverityPill({
   return <Pill tone={SEVERITY[severity] ?? UNKNOWN} raw={severity} size={size} />;
 }
 
+// `advisory` = a config_suggestion: approving it records a decision, it does not
+// write anything to SigNoz. Labelling those "Live in SigNoz" is a claim the
+// product cannot back — open SigNoz during the demo and the thing isn't there.
 export function ApprovalPill({
   state,
   size,
+  advisory,
 }: {
   state: string;
   size?: "sm" | "md";
+  advisory?: boolean;
 }) {
-  return <Pill tone={APPROVAL[state] ?? UNKNOWN} raw={state} size={size} />;
+  const tone =
+    advisory && ADVISORY_APPROVAL[state]
+      ? ADVISORY_APPROVAL[state]
+      : (APPROVAL[state] ?? UNKNOWN);
+  return <Pill tone={tone} raw={state} size={size} />;
 }
 
 export function StagePill({ stage, size }: { stage: string; size?: "sm" | "md" }) {

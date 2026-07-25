@@ -76,7 +76,27 @@ export function summarizeEvent(type: string, body: Record<string, unknown>): str
       const i = b.impact ?? {};
       const p99 = `p99 ${fmt(i.p99_latency_ms_before)}ms → ${fmt(i.p99_latency_ms_during)}ms`;
       const err = `errors ${pct(i.error_rate_before)} → ${pct(i.error_rate_during)}`;
-      return `${p99}, ${err}, ${i.error_log_count_during ?? 0} error logs`;
+      const target = `${p99}, ${err}, ${i.error_log_count_during ?? 0} error logs`;
+
+      // Some faults barely register on the service they hit — killing a
+      // container makes it stop emitting, and a proxy-served delay leaves its
+      // spans untouched. Without the upstream line those runs read as "nothing
+      // happened", when the callers are where the outage actually showed.
+      const moved = (Array.isArray(i.callers) ? i.callers : []).filter(
+        (c: any) =>
+          c.error_count_during > c.error_count_before + 2 ||
+          c.p99_latency_ms_during > c.p99_latency_ms_before * 2 + 50,
+      );
+      if (!moved.length) return target;
+      const upstream = moved
+        .slice(0, 2)
+        .map((c: any) =>
+          c.error_count_during > c.error_count_before + 2
+            ? `${c.service} ${c.error_count_before}→${c.error_count_during} errors`
+            : `${c.service} p99 ${fmt(c.p99_latency_ms_before)}→${fmt(c.p99_latency_ms_during)}ms`,
+        )
+        .join(", ");
+      return `${target} · upstream: ${upstream}`;
     }
     case "alert_fired":
       return `${b.alert_name ?? "alert"} fired in ${b.time_to_detect_s ?? "?"}s${b.matched_expected_alert ? " (as expected)" : ""}`;

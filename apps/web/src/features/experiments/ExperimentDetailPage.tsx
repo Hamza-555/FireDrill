@@ -198,22 +198,47 @@ function PendingRow() {
   );
 }
 
-// Loads the existing events once, then appends new ones over Realtime. Dedupes
-// by id so the initial fetch and the live INSERT for the same row don't double.
+// Loads the existing events, then appends new ones over Realtime. Dedupes by id
+// so a refetch and the live INSERT for the same row don't double.
+//
+// Realtime is treated as an accelerator, never as the source of truth. A
+// fetch-once-then-append-forever timeline silently loses every event written
+// while the socket was down — and it never recovers, because nothing refetches.
+// Observed live: a run dropped impact_observed, alert_fired AND audit from the
+// view while all three sat in the database, so a detected fault rendered as if
+// the agent had gone straight from injecting to proposing fixes. On the demo
+// centerpiece that is unacceptable, so we reconcile against the database:
+//   - on every SUBSCRIBED (the initial one AND every reconnect — this is the
+//     one that closes the dropped-socket hole),
+//   - when the tab regains focus,
+//   - and on a slow timer until the run signs off with `completed`, which
+//     covers a socket that stays open but silently drops a message.
 function useLiveTimeline(experimentId: string): TimelineEvent[] {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
 
   useEffect(() => {
     let cancelled = false;
 
-    supabase
-      .from("experiment_events")
-      .select("id, type, actor, body, created_at")
-      .eq("experiment_id", experimentId)
-      .order("created_at", { ascending: true })
-      .then(({ data }) => {
-        if (!cancelled && data) setEvents(data as TimelineEvent[]);
+    // Merge rather than replace: an event may have arrived over Realtime that a
+    // lagging read hasn't caught up to yet, and dropping it would make the
+    // timeline flicker backwards.
+    const merge = (rows: TimelineEvent[]) =>
+      setEvents((prev) => {
+        const byId = new Map(prev.map((e) => [e.id, e]));
+        for (const r of rows) byId.set(r.id, r);
+        return [...byId.values()].sort((a, b) =>
+          a.created_at.localeCompare(b.created_at),
+        );
       });
+
+    const reconcile = async () => {
+      const { data } = await supabase
+        .from("experiment_events")
+        .select("id, type, actor, body, created_at")
+        .eq("experiment_id", experimentId)
+        .order("created_at", { ascending: true });
+      if (!cancelled && data) merge(data as TimelineEvent[]);
+    };
 
     const channel = supabase
       .channel(`experiment_events:${experimentId}`)
@@ -232,10 +257,28 @@ function useLiveTimeline(experimentId: string): TimelineEvent[] {
           );
         },
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") void reconcile();
+      });
+
+    const onFocus = () => {
+      if (document.visibilityState === "visible") void reconcile();
+    };
+    document.addEventListener("visibilitychange", onFocus);
+
+    // Stops itself once the run is over, so a finished experiment left open in
+    // a tab isn't polling the database forever.
+    const timer = setInterval(() => {
+      setEvents((prev) => {
+        if (!prev.some((e) => e.type === "completed")) void reconcile();
+        return prev;
+      });
+    }, 15_000);
 
     return () => {
       cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onFocus);
       supabase.removeChannel(channel);
     };
   }, [experimentId]);
