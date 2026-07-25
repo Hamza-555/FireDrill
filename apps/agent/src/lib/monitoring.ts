@@ -128,14 +128,46 @@ async function readN8n(): Promise<MonitoringStateT["n8n"]> {
   }
 }
 
-/** Poll both systems and snapshot the result for one org. */
+async function readRunner(): Promise<MonitoringStateT["runner"]> {
+  const url = process.env.RUNNER_URL ?? "http://127.0.0.1:4100";
+  try {
+    // Unauthenticated by design — /capabilities reveals what is breakable, not
+    // how to break it, and the web needs it to render honest choices.
+    const res = await fetch(`${url}/capabilities`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const caps = (await res.json()) as {
+      containers?: string[];
+      denied?: string[];
+      project?: string;
+    };
+    return {
+      url,
+      reachable: true,
+      project: caps.project ?? null,
+      attackable: caps.containers?.length ?? 0,
+      denied: caps.denied ?? [],
+    };
+  } catch (err) {
+    console.warn(
+      `monitoring: runner unreachable (${err instanceof Error ? err.message : err})`,
+    );
+    return { url, reachable: false, project: null, attackable: 0, denied: [] };
+  }
+}
+
+/** Poll all three systems and snapshot the result for one org. */
 export async function refreshMonitoringState(
   orgId: string,
 ): Promise<MonitoringStateT> {
-  const [signoz, n8n] = await Promise.all([readSigNoz(), readN8n()]);
+  const [signoz, n8n, runner] = await Promise.all([
+    readSigNoz(),
+    readN8n(),
+    readRunner(),
+  ]);
   const state = MonitoringState.parse({
     signoz,
     n8n,
+    runner,
     updated_at: new Date().toISOString(),
   });
 

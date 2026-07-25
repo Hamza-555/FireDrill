@@ -53,6 +53,19 @@ export const MonitoringState = z.object({
     reachable: z.boolean(),
     workflows: z.array(N8nWorkflowView).default([]),
   }),
+  // The chaos runner. Included here because "can FireDrill still break
+  // anything" is a health question, and the answer is only knowable by asking
+  // the runner — which the browser cannot do (no shared secret, and the runner
+  // is not a public surface).
+  runner: z.object({
+    url: z.string(),
+    reachable: z.boolean(),
+    /** Compose project it resolved as the system under test. */
+    project: z.string().nullable(),
+    attackable: z.number().int().default(0),
+    /** Present but refused, because breaking them would break the harness. */
+    denied: z.array(z.string()).default([]),
+  }),
   updated_at: z.string(),
 });
 export type MonitoringState = z.infer<typeof MonitoringState>;
@@ -60,5 +73,6 @@ export type MonitoringState = z.infer<typeof MonitoringState>;
 export const EMPTY_MONITORING: MonitoringState = {
   signoz: { url: "", reachable: false, rules: [], firing: [] },
   n8n: { url: "", configured: false, reachable: false, workflows: [] },
+  runner: { url: "", reachable: false, project: null, attackable: 0, denied: [] },
   updated_at: "",
 };
