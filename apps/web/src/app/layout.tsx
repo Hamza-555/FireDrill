@@ -2,6 +2,7 @@ import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth";
 import { useOrg } from "@/lib/org";
 import { LoginPage } from "./login";
+import { NoOrgPage } from "./onboarding";
 
 /**
  * Grouped sidebar rather than a flat row of nine tabs. The grouping is the
@@ -98,6 +99,7 @@ function OrgSwitcher() {
 /** Authenticated application shell. */
 export function AppLayout() {
   const { session, loading, signOut } = useAuth();
+  const { orgs, loading: orgsLoading } = useOrg();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   if (loading) {
@@ -108,6 +110,18 @@ export function AppLayout() {
     );
   }
   if (!session) return <LoginPage />;
+
+  // Signed in but in no organization — the state every brand-new account
+  // starts in now that sign-up exists. Rendering the shell here would give
+  // them a sidebar of pages that all say "No organization selected".
+  if (orgsLoading) {
+    return (
+      <div className="grid h-full place-items-center text-sm text-muted">
+        Loading…
+      </div>
+    );
+  }
+  if (!orgs.length) return <NoOrgPage />;
 
   const isActive = (to: string) =>
     to === "/" ? pathname === "/" : pathname.startsWith(to);

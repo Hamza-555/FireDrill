@@ -43,6 +43,19 @@ export function OrgProvider({ children }: { children: ReactNode }) {
     queryKey: ["orgs", session?.user.id],
     enabled: !!session,
     queryFn: async (): Promise<Org[]> => {
+      // Claim any invite addressed to this account BEFORE reading membership,
+      // so someone invited while they were signed out lands straight in the
+      // org instead of seeing "no organization" until their next reload.
+      //
+      // Runs on every session because the invite may arrive at any time, and
+      // it is cheap: the function matches on the caller's own email and
+      // returns 0 when there is nothing outstanding. Never fatal — a failure
+      // here should not stop an existing member from using the app.
+      const { error: claimErr } = await supabase.rpc("claim_org_invites");
+      if (claimErr) {
+        console.warn("claim_org_invites failed:", claimErr.message);
+      }
+
       const { data, error } = await supabase
         .from("org_members")
         .select("role, orgs(id, name)");

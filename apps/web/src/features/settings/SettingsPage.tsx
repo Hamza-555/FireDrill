@@ -5,12 +5,8 @@ import { Page } from "@/app/page";
 import { useAuth } from "@/lib/auth";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
-import { Card, Chip, Note, SectionHeading } from "@/ui/primitives";
-
-interface MemberRow {
-  user_id: string;
-  role: string;
-}
+import { Card, Chip, SectionHeading } from "@/ui/primitives";
+import { Members } from "./Members";
 
 /**
  * Identity, role, what each role may do, and whether the four moving parts are
@@ -26,24 +22,6 @@ interface MemberRow {
 export function SettingsPage() {
   const { session } = useAuth();
   const { currentOrg } = useOrg();
-
-  const { data: members = [] } = useQuery({
-    queryKey: ["org-members", currentOrg?.id],
-    enabled: !!currentOrg?.id,
-    queryFn: async (): Promise<MemberRow[]> => {
-      const { data, error } = await supabase
-        .from("org_members")
-        .select("user_id, role")
-        .eq("org_id", currentOrg!.id);
-      if (error) throw error;
-      return (data ?? []) as MemberRow[];
-    },
-  });
-
-  const byRole = members.reduce<Record<string, number>>((acc, m) => {
-    acc[m.role] = (acc[m.role] ?? 0) + 1;
-    return acc;
-  }, {});
 
   const { data: monitoring } = useQuery({
     queryKey: ["monitoring", currentOrg?.id],
@@ -78,23 +56,6 @@ export function SettingsPage() {
               )
             }
           />
-          <Row
-            label="Members"
-            value={
-              members.length ? (
-                <span className="flex flex-wrap gap-1.5">
-                  {Object.entries(byRole).map(([role, n]) => (
-                    <Chip key={role}>
-                      {n} {role}
-                      {n === 1 ? "" : "s"}
-                    </Chip>
-                  ))}
-                </span>
-              ) : (
-                "—"
-              )
-            }
-          />
         </Card>
       </section>
 
@@ -119,12 +80,9 @@ export function SettingsPage() {
         </Card>
       </section>
 
-      <Connections state={monitoring} />
+      <Members />
 
-      <Note icon="◷">
-        Still to come: inviting and removing members from here. Roles are
-        assigned in the database for now.
-      </Note>
+      <Connections state={monitoring} />
     </Page>
   );
 }
