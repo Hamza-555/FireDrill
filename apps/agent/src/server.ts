@@ -88,24 +88,33 @@ async function onApproved(remediationId: string): Promise<void> {
   }
 }
 
-// Catch-up: apply any remediation approved while this process was down. The
-// approval only arrives as a live Realtime UPDATE, so without this a fix
-// approved while the agent was offline would sit in 'approved' forever. Runs
-// once at boot; the inFlight guard keeps it from racing a live event for the
-// same row.
+// Catch-up: apply any remediation left in 'approved' without having been
+// applied.
+//
+// The approval reaches this process as a single Realtime UPDATE. Miss it, for
+// any reason, and the row sits in 'approved' forever while the UI shows
+// "the agent is writing this into SigNoz" indefinitely. Observed live: an
+// operator approved a create_alert, the socket did not deliver it, and the
+// remediation stayed approved with applied_at null. A config_suggestion
+// approved twenty seconds later on the same socket applied normally, so the
+// subscription itself was alive; one message simply did not arrive.
+//
+// So this runs at boot AND on a timer. Realtime is an accelerator here, not the
+// source of truth, exactly as on the experiment timeline. The inFlight guard
+// plus the atomic applied_at claim inside applyRemediation make a duplicate
+// pass a no-op.
 async function reconcileApproved(): Promise<void> {
   const { data, error } = await supabase
     .from("remediations")
     .select("id")
-    .eq("approval_state", "approved");
+    .eq("approval_state", "approved")
+    .is("applied_at", null);
   if (error) {
     console.error("reconcileApproved: query failed:", error.message);
     return;
   }
   if (!data?.length) return;
-  console.log(
-    `reconciling ${data.length} remediation(s) approved while the agent was down…`,
-  );
+  console.log(`reconciling ${data.length} approved remediation(s) not yet applied…`);
   for (const r of data) await onApproved(r.id);
 }
 
@@ -280,6 +289,18 @@ const SCHEDULE_TICK_MS = 30_000;
 setInterval(() => {
   void tickSchedules().catch((err) => console.error("scheduler tick failed:", err));
 }, SCHEDULE_TICK_MS).unref();
+
+// ── Approval safety net ───────────────────────────────────────────
+//
+// See reconcileApproved. A dropped Realtime message must not be able to strand
+// an approved fix, because the operator has no way to retry from the UI: the
+// Approve button is gone once the row leaves 'pending'.
+const APPROVAL_SWEEP_MS = 20_000;
+setInterval(() => {
+  void reconcileApproved().catch((err) =>
+    console.error("approval sweep failed:", err),
+  );
+}, APPROVAL_SWEEP_MS).unref();
 
 // Exit promptly and unconditionally on Ctrl+C.
 //
