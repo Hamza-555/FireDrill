@@ -14,6 +14,7 @@ import {
   draftToPlaybook,
   capabilityMap,
   isSupported,
+  type Capabilities,
   EXPERIMENT_LIBRARY,
   type Playbook,
 } from "@firedrill/shared";
@@ -31,15 +32,15 @@ export interface GeneratedPlaybook {
 export async function generatePlaybook(
   orgId: string,
   request: string,
-  discovered: string[],
+  caps: Capabilities,
 ): Promise<GeneratedPlaybook> {
-  if (!discovered.length) {
+  if (!caps.containers.length) {
     throw new Error(
       "generate: service catalog is empty — run recon before generating a playbook",
     );
   }
 
-  const capabilities = capabilityMap(discovered);
+  const capabilities = capabilityMap(caps);
   const runnable = Object.entries(capabilities).filter(([, t]) => t.length);
   if (!runnable.length) {
     throw new Error("generate: no runnable (service, fault) pairs discovered");
@@ -64,7 +65,7 @@ export async function generatePlaybook(
   const steps = draft.steps
     .map((s) => {
       const supported = s.services.filter((svc) =>
-        isSupported(s.action, svc, discovered),
+        isSupported(s.action, svc, caps),
       );
       const dropped = s.services.filter((svc) => !supported.includes(svc));
       if (dropped.length) {

@@ -9,6 +9,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth";
 import { useOrg } from "@/lib/org";
+import { useCapabilities, EMPTY_CAPS } from "@/lib/capabilities";
 import { Button, Spinner } from "@/ui/primitives";
 import { stageColor, stageLabel } from "@/ui/status";
 import { MultiSelect, type MultiSelectOption } from "./MultiSelect";
@@ -53,32 +54,21 @@ export function RunAuditButton() {
 
   const canRun = currentOrg?.role === "admin" || currentOrg?.role === "operator";
 
-  // Discovered services — the same catalog recon persisted, so the choices
-  // here are exactly what the agent can actually target.
-  const { data: discovered = [] } = useQuery({
-    queryKey: ["audit-services", currentOrg?.id],
-    enabled: !!currentOrg?.id && canRun,
-    queryFn: async (): Promise<string[]> => {
-      const { data, error: qErr } = await supabase
-        .from("services")
-        .select("signoz_service_name")
-        .eq("org_id", currentOrg!.id)
-        .order("signoz_service_name");
-      if (qErr) throw qErr;
-      return (data ?? []).map(
-        (r: { signoz_service_name: string }) => r.signoz_service_name,
-      );
-    },
-  });
+  // Live capability, snapshotted by the agent — so the choices here are exactly
+  // what the runner will accept, not a guess from the service list.
+  const { data: capState } = useCapabilities(currentOrg?.id);
+  const caps = capState?.caps ?? EMPTY_CAPS;
 
-  // The Experiment Library intersected with what's deployed. Infra services
-  // (flagd, load-generator…) are already excluded by capabilityMap.
-  const capabilities = useMemo(() => capabilityMap(discovered), [discovered]);
+  // The Experiment Library intersected with what's actually breakable right
+  // now. Harness containers (flagd, load-generator…) never appear: the runner
+  // excludes them at the source.
+  const capabilities = useMemo(() => capabilityMap(caps), [caps]);
+  const discovered = caps.containers;
 
   const serviceOptions: MultiSelectOption[] = useMemo(() => {
     // A service is attackable if ANY catalogued fault can run against it.
     const attackable = new Set(Object.values(capabilities).flat());
-    return discovered.map((name) => ({
+    return discovered.map((name: string) => ({
       value: name,
       label: name,
       disabled: !attackable.has(name),
@@ -92,7 +82,7 @@ export function RunAuditButton() {
   const actionOptions: MultiSelectOption[] = useMemo(() => {
     const scope = services.length ? services : discovered;
     return EXPERIMENT_LIBRARY.map((t) => {
-      const targets = (capabilities[t.action_type] ?? []).filter((s) =>
+      const targets = (capabilities[t.action_type] ?? []).filter((s: string) =>
         scope.includes(s),
       );
       return {
@@ -114,7 +104,7 @@ export function RunAuditButton() {
       ? (actions as ActionType[])
       : EXPERIMENT_LIBRARY.map((t) => t.action_type);
     return actScope.reduce(
-      (n, a) => n + (capabilities[a] ?? []).filter((s) => svcScope.includes(s)).length,
+      (n, a) => n + (capabilities[a] ?? []).filter((s: string) => svcScope.includes(s)).length,
       0,
     );
   }, [services, actions, discovered, capabilities]);
@@ -123,7 +113,7 @@ export function RunAuditButton() {
   const servicesInScope = useMemo(() => {
     const attackable = new Set(Object.values(capabilities).flat());
     const scope = services.length ? services : discovered;
-    return scope.filter((s) => attackable.has(s)).length;
+    return scope.filter((s: string) => attackable.has(s)).length;
   }, [services, discovered, capabilities]);
 
   const planned = Math.min(maxExperiments, runnablePairs);

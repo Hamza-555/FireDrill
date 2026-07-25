@@ -15,6 +15,11 @@ import { killRestart } from "./actions/kill-restart";
 import { cpuStress } from "./actions/cpu-stress";
 import { latency } from "./actions/latency";
 import { errors } from "./actions/errors";
+import { pause } from "./actions/pause";
+import { memoryPressure } from "./actions/memory-pressure";
+import { networkPartition } from "./actions/network-partition";
+import { resetAllChaosFlags } from "./actions/flagd";
+import { getCapabilities, assertTargetAllowed } from "./lib/capabilities";
 
 initOtel("firedrill-runner");
 
@@ -50,6 +55,18 @@ const server = createServer(async (req, res) => {
     return json(200, { ok: true, activeFaults: activeReverts.size });
   }
 
+  // What the planner is allowed to choose from. Unauthenticated on purpose:
+  // it reveals only container names the operator already knows, and requiring
+  // the secret here would mean the web app could never show the catalog.
+  if (req.method === "GET" && req.url === "/capabilities") {
+    try {
+      return json(200, { ok: true, ...(await getCapabilities()) });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return json(503, { ok: false, error: `docker unreachable: ${message}` });
+    }
+  }
+
   if (req.method !== "POST" || req.url !== "/inject") {
     return json(404, { ok: false, error: "not found" });
   }
@@ -65,6 +82,10 @@ const server = createServer(async (req, res) => {
     const params = ActionParams.parse(request.params);
     const startedAt = new Date().toISOString();
 
+    // Enforced here, not only at planning time: the planner is an LLM and the
+    // /inject endpoint is the actual trust boundary.
+    assertTargetAllowed(params.target_container);
+
     let result;
     switch (request.action_type) {
       case "kill-restart":
@@ -75,6 +96,18 @@ const server = createServer(async (req, res) => {
           params.target_container,
           params.cpu_load_pct ?? 90,
         );
+        break;
+      case "pause":
+        result = await pause(params.target_container);
+        break;
+      case "memory-pressure":
+        result = await memoryPressure(
+          params.target_container,
+          params.memory_limit_pct ?? 25,
+        );
+        break;
+      case "network-partition":
+        result = await networkPartition(params.target_container);
         break;
       case "errors":
         // flagd edit is synchronous; wrap so the dispatch stays uniform.
@@ -122,15 +155,63 @@ const server = createServer(async (req, res) => {
 
 // Bind IPv4 explicitly. Binding the default (IPv6 ::) leaves Node's fetch —
 // which resolves localhost to 127.0.0.1 first on Windows — unable to connect.
+// A second runner would fight the first for the port and, worse, for the flagd
+// file and container state. Binding is already the mutex — this just makes the
+// failure readable instead of a raw EADDRINUSE stack trace.
+server.on("error", (err: NodeJS.ErrnoException) => {
+  if (err.code === "EADDRINUSE") {
+    console.error(
+      `\nAnother FireDrill runner is already running (port ${PORT} is taken).\n` +
+        `Refusing to start a second one — two runners race on chaos state.\n` +
+        `\`turbo run dev\` already runs the runner.\n`,
+    );
+    process.exit(1);
+  }
+  throw err;
+});
+
 server.listen(PORT, "0.0.0.0", () => {
+  // Clean slate: a previous run that was killed mid-experiment leaves its
+  // flag flipped, because reverts live in this process's memory.
+  const cleared = resetAllChaosFlags();
+  if (cleared.length) {
+    console.log(`cleared leaked chaos flag(s) from a previous run: ${cleared.join(", ")}`);
+  }
   console.log(`chaos runner listening on 0.0.0.0:${PORT}`);
 });
 
 // On shutdown, revert every still-active fault before exiting.
-async function shutdown() {
-  console.log(`reverting ${activeReverts.size} active fault(s) before exit…`);
-  await Promise.allSettled([...activeReverts.values()].map((r) => r()));
-  server.close(() => process.exit(0));
+//
+// Bounded, and it always exits. Reverts touch Docker and the flagd file, and
+// server.close() only fires once every keep-alive connection drains — any of
+// which can hang, leaving an orphan process holding the port while the target
+// system stays faulted. Give the reverts a real budget (they matter: an
+// un-reverted cpu-stress quota or a stopped container does not fix itself),
+// then leave regardless. A second Ctrl+C exits immediately.
+let shuttingDown = false;
+
+async function shutdown(signal: string) {
+  if (shuttingDown) {
+    console.log(`\n${signal} again — exiting now.`);
+    process.exit(1);
+  }
+  shuttingDown = true;
+  console.log(`\n${signal} — reverting ${activeReverts.size} active fault(s)…`);
+
+  const timer = setTimeout(() => {
+    console.warn("runner: revert timed out — exiting anyway.");
+    process.exit(1);
+  }, 15_000);
+  timer.unref();
+
+  await Promise.race([
+    Promise.allSettled([...activeReverts.values()].map((r) => r())),
+    new Promise((r) => setTimeout(r, 15_000)),
+  ]).catch(() => {});
+
+  server.close();
+  process.exit(0);
 }
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));

@@ -34,8 +34,10 @@ if (!request) {
 
 const { stringify } = await import("yaml");
 const { db } = await import("../src/lib/db");
-const { discoveredServices, previewPlaybook, formatPreview, savePlaybook } =
-  await import("../src/playbook-io");
+const { previewPlaybook, formatPreview, savePlaybook } = await import(
+  "../src/playbook-io"
+);
+const { discoveredCapabilities } = await import("../src/lib/capabilities");
 const { generatePlaybook } = await import("../src/playbook-ai");
 
 const supabase = db();
@@ -44,13 +46,13 @@ if (error) throw error;
 const org = orgs?.[0];
 if (!org) throw new Error("no org found — is the seed applied?");
 
-const discovered = await discoveredServices(org.id);
+const caps = await discoveredCapabilities(org.id);
 console.log(`Generating a playbook for "${org.name}"…\n`);
 
 const { playbook, reasoning, warnings, usage } = await generatePlaybook(
   org.id,
   request,
-  discovered,
+  caps,
 );
 
 console.log(`reasoning: ${reasoning}\n`);
@@ -60,7 +62,7 @@ const yaml = stringify(playbook);
 console.log(`--- generated playbook ---\n`);
 console.log(yaml);
 
-const preview = previewPlaybook(playbook, discovered);
+const preview = previewPlaybook(playbook, caps);
 console.log(`--- preview ---\n`);
 console.log(formatPreview(playbook, preview));
 

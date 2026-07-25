@@ -29,7 +29,7 @@ export function StepEditor({
 }: {
   step: PlaybookStep;
   index: number;
-  capabilities: Record<ActionType, string[]>;
+  capabilities: Partial<Record<ActionType, string[]>>;
   onChange: (patch: Partial<PlaybookStep>) => void;
   onRemove: () => void;
   onMove: (dir: -1 | 1) => void;
@@ -192,7 +192,26 @@ export function StepEditor({
             />
           </Field>
         )}
+        {step.action === "memory-pressure" && (
+          <Field label="Memory ceiling">
+            <NumberInput
+              value={step.params.memory_limit_pct ?? 25}
+              min={5}
+              max={90}
+              onChange={(memory_limit_pct) => patchParams({ memory_limit_pct })}
+              suffix="% of limit"
+            />
+          </Field>
+        )}
       </div>
+
+      {/* pause and network-partition take no parameters beyond duration — the
+          fault is binary. Saying so beats an empty row that reads as a bug. */}
+      {(step.action === "pause" || step.action === "network-partition") && (
+        <p className="mt-2 text-xs text-faint">
+          No parameters beyond duration — the fault is all-or-nothing.
+        </p>
+      )}
 
       {unrunnable.length > 0 && (
         <p className="mt-2 text-xs text-danger">

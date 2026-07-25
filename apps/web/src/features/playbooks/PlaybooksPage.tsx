@@ -6,6 +6,7 @@ import {
   capabilityMap,
   isExplicit,
   EXPERIMENT_LIBRARY,
+  type Capabilities,
   type ActionType,
   type PlaybookStep,
   type RemediationAction,
@@ -13,6 +14,7 @@ import {
 import { Page } from "@/app/page";
 import { useAuth } from "@/lib/auth";
 import { useOrg } from "@/lib/org";
+import { useCapabilities, EMPTY_CAPS } from "@/lib/capabilities";
 import { supabase } from "@/lib/supabase";
 import { MultiSelect } from "@/features/audit/MultiSelect";
 import { useAuditRun } from "@/features/audit/useAuditRun";
@@ -46,11 +48,13 @@ function uniqueName(base: string, taken: Set<string>): string {
   }
 }
 
-function blankPlaybook(discovered: string[]): Playbook {
-  const caps = capabilityMap(discovered);
+function blankPlaybook(caps: Capabilities): Playbook {
+  const capMap = capabilityMap(caps);
   // Seed the first step with a fault that actually has a live target, so a new
   // playbook is runnable immediately rather than starting in an error state.
-  const seeded = EXPERIMENT_LIBRARY.find((t) => (caps[t.action_type] ?? []).length);
+  const seeded = EXPERIMENT_LIBRARY.find(
+    (t) => (capMap[t.action_type] ?? []).length,
+  );
   const action = seeded?.action_type ?? "cpu-stress";
   return Playbook.parse({
     metadata: { name: "new-drill", description: "" },
@@ -59,7 +63,7 @@ function blankPlaybook(discovered: string[]): Playbook {
         {
           name: "step-1",
           action,
-          services: (caps[action] ?? []).slice(0, 1),
+          services: (capMap[action] ?? []).slice(0, 1),
           params: { duration_s: seeded?.default_params.duration_s ?? 60 },
           expect: { should_alert: true, max_time_to_detect_s: 120 },
         },
@@ -84,19 +88,9 @@ export function PlaybooksPage() {
 
   const canEdit = currentOrg?.role === "admin" || currentOrg?.role === "operator";
 
-  const { data: discovered = [] } = useQuery({
-    queryKey: ["service-names", currentOrg?.id],
-    enabled: !!currentOrg?.id,
-    queryFn: async (): Promise<string[]> => {
-      const { data, error: e } = await supabase
-        .from("services")
-        .select("signoz_service_name")
-        .eq("org_id", currentOrg!.id)
-        .order("signoz_service_name");
-      if (e) throw e;
-      return (data ?? []).map((r: { signoz_service_name: string }) => r.signoz_service_name);
-    },
-  });
+  const { data: capState } = useCapabilities(currentOrg?.id);
+  const caps = capState?.caps ?? EMPTY_CAPS;
+  const discovered = caps.containers;
 
   const { data: saved = [], isLoading } = useQuery({
     queryKey: ["playbooks", currentOrg?.id],
@@ -112,7 +106,7 @@ export function PlaybooksPage() {
     },
   });
 
-  const capabilities = useMemo(() => capabilityMap(discovered), [discovered]);
+  const capabilities = useMemo(() => capabilityMap(caps), [caps]);
   const yaml = useMemo(() => (draft ? toYaml(draft) : ""), [draft]);
   const existingNames = useMemo(() => new Set(saved.map((p) => p.name)), [saved]);
 
@@ -144,7 +138,7 @@ export function PlaybooksPage() {
   }
 
   function openNew() {
-    const base = blankPlaybook(discovered);
+    const base = blankPlaybook(caps);
     // A fresh playbook must NOT default to a name that already exists: save
     // upserts on (org_id, name), so a second "new-drill" would silently
     // overwrite the first and the library would never grow. Suffix until unique.
@@ -498,7 +492,7 @@ export function PlaybooksPage() {
                   if (explicit) return;
                   setDraft({
                     ...draft,
-                    spec: { ...draft.spec, steps: blankPlaybook(discovered).spec.steps },
+                    spec: { ...draft.spec, steps: blankPlaybook(caps).spec.steps },
                   });
                 }}
                 label="Explicit steps"
@@ -518,7 +512,7 @@ export function PlaybooksPage() {
             <MultiSelect
               label="Services"
               emptyMeans="All discovered"
-              options={discovered.map((s) => ({ value: s, label: s }))}
+              options={discovered.map((s: string) => ({ value: s, label: s }))}
               selected={
                 draft.spec.targets.services === "*" ? [] : draft.spec.targets.services
               }
@@ -542,7 +536,7 @@ export function PlaybooksPage() {
                   size="sm"
                   variant="secondary"
                   onClick={() => {
-                    const base = blankPlaybook(discovered).spec.steps![0];
+                    const base = blankPlaybook(caps).spec.steps![0];
                     patchSpec({
                       steps: [
                         ...(draft.spec.steps ?? []),
@@ -695,7 +689,7 @@ export function PlaybooksPage() {
         {/* ── preview + YAML ── */}
         <div className="space-y-4 lg:sticky lg:top-4 lg:self-start">
           <Card>
-            <PlaybookPreview playbook={draft} discovered={discovered} />
+            <PlaybookPreview playbook={draft} caps={caps} />
           </Card>
 
           <Card>

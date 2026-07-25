@@ -47,12 +47,12 @@ if (!file) {
 const { db } = await import("../src/lib/db");
 const {
   loadPlaybookFile,
-  discoveredServices,
   previewPlaybook,
   formatPreview,
   launchPlaybook,
   savePlaybook,
 } = await import("../src/playbook-io");
+const { discoveredCapabilities } = await import("../src/lib/capabilities");
 
 const supabase = db();
 const { data: orgs, error } = await supabase.from("orgs").select("id, name");
@@ -61,8 +61,8 @@ const org = orgs?.[0];
 if (!org) throw new Error("no org found — is the seed applied?");
 
 const { playbook } = await loadPlaybookFile(resolvePlaybookPath(file));
-const discovered = await discoveredServices(org.id);
-const preview = previewPlaybook(playbook, discovered);
+const caps = await discoveredCapabilities(org.id);
+const preview = previewPlaybook(playbook, caps);
 
 console.log(`\n${formatPreview(playbook, preview)}\n`);
 

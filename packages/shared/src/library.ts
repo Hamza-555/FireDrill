@@ -1,85 +1,90 @@
 import { z } from "zod";
 import { ActionType } from "./experiment";
+import { type Capabilities, namesFor } from "./capabilities";
 
 // ── The Experiment Library ────────────────────────────────────────────
 //
-// A curated catalog of chaos experiments FireDrill knows how to run safely.
-// It is the single source of truth for *what fault types exist* and *which
-// services can take them*, and it is what turns the plan stage from "LLM
-// invents experiments" into "LLM selects from a vetted menu".
+// A curated catalog of chaos experiments FireDrill knows how to run safely, and
+// the menu the planner selects from. It never invents an experiment; it picks a
+// (template, service) pair that is possible RIGHT NOW.
 //
-// Two things make an experiment runnable against a given service:
-//   1. The action is mechanically possible for that service (a flagd flag
-//      exists, or it is a container we can kill/throttle). That is the
-//      template's `supported_services`.
-//   2. The service is actually deployed and emitting telemetry right now.
-//      That is what recon discovered.
-// A fault is only offered to the planner when BOTH hold — see capabilityMap().
+// The rule that shapes this file: a template declares HOW its targets are found,
+// never WHICH services they are. Capability comes from the runner
+// (GET /capabilities — live containers + flags actually present in the demo's
+// flag file) and is resolved at plan time. Rename a service, remove a flag, stop
+// a container, add a new one: the catalog follows automatically, because there
+// is no second list to update.
 //
-// The runner (apps/runner/src/actions/flagd.ts) is the authority on the flag
-// mechanics; the service lists here MUST stay in sync with the flag maps
-// there. If you add a service->flag mapping in the runner, add it here too.
+// Two families of mechanism, and the difference is the whole reason this
+// rewrite exists:
+//
+//   APP-LEVEL (latency, errors) go through the demo's own flagd flags. High
+//   fidelity — they are the failures the demo's authors built — but they exist
+//   for only a handful of services, and their magnitude is whatever the flag
+//   does, not what we asked for.
+//
+//   CONTAINER-LEVEL (kill-restart, cpu-stress, pause, memory-pressure,
+//   network-partition) act on Docker. They work on EVERY container, need
+//   nothing from the application, and are what make the whole catalog testable
+//   instead of just the flagged few.
 
 export const TelemetrySignal = z.enum(["traces", "logs", "metrics"]);
 export type TelemetrySignal = z.infer<typeof TelemetrySignal>;
 
-// Default fault parameters for a template. `target_container` and the full
-// `duration_s`/param validation live in ActionParams; these are just the
-// starting knobs the planner may tune within the action's limits.
 export const TemplateParams = z.object({
   duration_s: z.number().int().min(5).max(300),
   latency_ms: z.number().int().min(10).max(10_000).optional(),
   error_rate: z.number().min(0).max(1).optional(),
   cpu_load_pct: z.number().int().min(10).max(100).optional(),
+  memory_limit_pct: z.number().int().min(5).max(90).optional(),
 });
 export type TemplateParams = z.infer<typeof TemplateParams>;
 
-// "*" means "any discovered service" (minus the infra denylist below).
-export const SupportedServices = z.union([
-  z.literal("*"),
-  z.array(z.string().min(1)).min(1),
+// How a template's live targets are derived. Never a literal service list
+// except for `named`, which exists for the one case where a specific container
+// IS the experiment (the collector).
+export const TargetRule = z.discriminatedUnion("kind", [
+  // Every running, permitted container in the target project.
+  z.object({ kind: z.literal("any_container") }),
+  // Only services the demo ships a flag for, for this action.
+  z.object({ kind: z.literal("flagged") }),
+  // A specific container, by name, because the template is about that thing.
+  z.object({ kind: z.literal("named"), services: z.array(z.string()).min(1) }),
 ]);
-export type SupportedServices = z.infer<typeof SupportedServices>;
+export type TargetRule = z.infer<typeof TargetRule>;
+
+// Where the fault actually becomes visible. Hard-won: a fault is not
+// necessarily observable on the service it hits. Kill or partition a container
+// and it stops emitting entirely — zero errors, because zero everything. The
+// planner and the audit both need this to avoid expecting a signal in a place
+// that is structurally incapable of producing one.
+export const SignalLocation = z.enum(["target", "callers", "both"]);
+export type SignalLocation = z.infer<typeof SignalLocation>;
 
 export const ExperimentTemplate = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
   action_type: ActionType,
-  // One-line summary and how the fault is actually injected.
   description: z.string(),
   mechanism: z.string(),
-  supported_services: SupportedServices,
+  targets: TargetRule,
   default_params: TemplateParams,
-  // The observability hypothesis: which signals should reveal this fault and
-  // what a good alert would look like. Feeds the planner's expected_detection.
   expected_signals: z.array(TelemetrySignal).min(1),
+  signal_lands_on: SignalLocation,
   expected_alert: z.string(),
   success_criteria: z.string(),
   blast_radius: z.string(),
   safety: z.string(),
+  /** Measured behaviour, so the planner stops writing fictional hypotheses. */
+  observed_reality: z.string().optional(),
+  /** Needs an explicit nod in the UI before it is offered. */
+  high_blast_radius: z.boolean().default(false),
 });
 export type ExperimentTemplate = z.infer<typeof ExperimentTemplate>;
 
-// Scaffolding that runs the experiment harness itself — never a target. Killing
-// flagd would disable our own error/latency injection; killing the load
-// generator removes the traffic we observe; telemetry-docs is a static helper.
-//
-// FireDrill's own services are here too, and this is not paranoia: they emit
-// GenAI telemetry (self-observability), so recon discovers them like any other
-// service. cpu-stressing "firedrill-agent" would throttle the orchestrator
-// mid-run; killing it would abort the audit that ordered the kill.
-export const INFRA_SERVICES = [
-  "flagd",
-  "load-generator",
-  "telemetry-docs",
-  "firedrill-agent",
-  "firedrill-runner",
-];
-
 // ── The catalog ───────────────────────────────────────────────────────
-// One entry per whitelisted action. Service lists mirror the runner's flag
-// maps; "*" actions apply to any discovered non-infra container.
 export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
+  // ── App-level (flag-driven) ──────────────────────────────────────
   {
     id: "latency-injection",
     title: "Downstream latency",
@@ -88,17 +93,20 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
       "Inject multi-second added latency into a service's responses to test whether slow dependencies are detected before users feel them.",
     mechanism:
       "flagd slowdown flags (imageSlowLoad, intlShippingSlowdown) — the demo's own latency scenarios, hot-reloaded.",
-    // frontend/image-provider share imageSlowLoad; shipping uses intlShippingSlowdown.
-    supported_services: ["frontend", "frontend-web", "image-provider", "shipping"],
-    default_params: { duration_s: 120, latency_ms: 5000 },
+    targets: { kind: "flagged" },
+    default_params: { duration_s: 180, latency_ms: 5000 },
     expected_signals: ["traces", "metrics"],
+    signal_lands_on: "callers",
+    observed_reality:
+      "The delay is often served by the proxy in front of the target, so the target's own p99 barely moves. Measured: image-provider stayed flat while frontend-proxy p99 went 2501ms -> 10004ms.",
     expected_alert:
-      "A p99/p95 latency alert on the affected service's span duration.",
+      "A p99/p95 latency alert on whichever service actually serves the delay — usually the proxy or the caller, not the target.",
     success_criteria:
-      "Trace p99 rises above baseline within the window and a latency alert fires within the max time-to-detect.",
+      "Trace p99 rises above baseline on the target OR one of its callers, and a latency alert fires within the max time-to-detect.",
     blast_radius:
       "Callers of the slowed service inherit the latency; user-facing pages that fan out to it get slower.",
     safety: "Time-boxed; the flag is restored on revert and on runner shutdown.",
+    high_blast_radius: false,
   },
   {
     id: "error-injection",
@@ -107,56 +115,165 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     description:
       "Force a fraction of a service's responses to fail, testing whether the error surfaces as an alert rather than silently degrading a page.",
     mechanism:
-      "flagd failure flags (adFailure, cartFailure, paymentFailure, recommendationCacheFailure).",
-    supported_services: ["ad", "cart", "payment", "recommendation"],
-    default_params: { duration_s: 120, error_rate: 0.5 },
+      "flagd failure flags (adFailure, cartFailure, paymentFailure, recommendationCacheFailure, productCatalogFailure).",
+    targets: { kind: "flagged" },
+    default_params: { duration_s: 180, error_rate: 0.5 },
     expected_signals: ["traces", "logs"],
+    signal_lands_on: "both",
+    observed_reality:
+      "Yield varies enormously by service, so never size a count threshold from the requested percentage. Measured: product-catalog is by far the strongest — 185 error spans on the target, 510 on frontend, 14 on checkout. ad is an ON/OFF flag with no rate at all and yields ~4% (4 spans in 106 requests). cart is the weakest: even at a true 100% it produced ZERO error spans, because its callers swallow and retry — the pain surfaced earlier as checkout p99 going 2266ms -> 138686ms instead. Prefer product-catalog when the drill needs a measurable error rate.",
     expected_alert:
-      "An error-rate or error-log-count alert on the failing service.",
+      "An error-rate alert on the failing service, OR a latency/throughput alert on its callers when retries absorb the errors.",
     success_criteria:
-      "Error rate climbs above baseline and an error alert fires within the max time-to-detect.",
+      "Error spans climb above baseline somewhere in the call chain, and an alert covering that signal fires within the max time-to-detect.",
     blast_radius:
       "Callers may retry, cascade, or degrade; a checkout-path failure is user-visible.",
     safety: "Time-boxed; the failure flag is reverted automatically.",
+    high_blast_radius: false,
   },
+
+  // ── Container-level (universal) ──────────────────────────────────
   {
     id: "kill-restart",
     title: "Container kill + restart",
     action_type: "kill-restart",
     description:
-      "Kill a container and let the orchestrator restart it, testing whether the outage and recovery are noticed and whether dependents survive the blip.",
-    mechanism: "dockerode SIGKILL followed by container start.",
-    supported_services: "*",
-    default_params: { duration_s: 60 },
+      "Take a container down for the window and bring it back, testing whether a full outage is noticed and whether dependents survive it.",
+    mechanism:
+      "dockerode stop (immediate, no auto-restart) held for the window, then start.",
+    targets: { kind: "any_container" },
+    default_params: { duration_s: 90 },
     expected_signals: ["traces", "metrics"],
+    signal_lands_on: "callers",
+    observed_reality:
+      "The killed service emits NOTHING while down — its own error rate stays at exactly zero, which reads as 'healthy' to any rule watching it. Measured twice: product-catalog went 714 requests -> 0 with 0 errors while frontend logged 338 errors and checkout 12; recommendation went 57 -> 0 while frontend logged 148.",
     expected_alert:
-      "An availability / request-failure alert covering the outage gap.",
+      "An error-rate alert on the callers, or an availability alert on the target's request volume collapsing — NOT the target's own error rate.",
     success_criteria:
-      "A gap in successful requests or a failure spike appears during the kill, and an availability alert fires.",
+      "The target's request volume collapses while its callers error, and an alert covering that fires within the max time-to-detect.",
     blast_radius:
       "Anything calling the killed service errors until it is back and healthy.",
     safety:
-      "The container restarts immediately; no persistent state is changed.",
+      "Docker's restart policy does not revive an operator-initiated stop, so the outage lasts exactly the window; the runner starts it again on revert and on shutdown.",
+    high_blast_radius: false,
   },
   {
     id: "cpu-exhaustion",
     title: "CPU exhaustion",
     action_type: "cpu-stress",
     description:
-      "Throttle a container's CPU to simulate a resource-starved node, testing whether the resulting latency/saturation is detected.",
+      "Throttle a container's CPU to simulate a resource-starved node, testing whether the resulting latency and saturation are detected.",
     mechanism:
-      "dockerode CFS quota throttle (reversible; safe on distroless images).",
-    supported_services: "*",
-    default_params: { duration_s: 120, cpu_load_pct: 90 },
+      "dockerode CFS quota throttle (reversible; safe on distroless images, which have no shell to run a stress binary in).",
+    targets: { kind: "any_container" },
+    default_params: { duration_s: 180, cpu_load_pct: 90 },
     expected_signals: ["traces", "metrics"],
+    signal_lands_on: "both",
+    observed_reality:
+      "The most reliable and largest signal in the catalog, and it reproduces. Measured twice on product-catalog: p99 44ms -> 1400ms on the target, cascading to frontend 120 -> 2275ms, recommendation 21 -> 1344ms, checkout ~8900ms. Errors stay at zero throughout — callers block rather than fail.",
     expected_alert:
-      "A latency or CPU/saturation alert on the throttled service.",
+      "A latency or CPU/saturation alert on the throttled service; its callers' p99 will move too.",
     success_criteria:
-      "The service's latency degrades under throttle and a latency or resource alert fires.",
+      "The service's latency degrades under throttle and a latency or resource alert fires within the max time-to-detect.",
     blast_radius:
-      "The throttled service slows; its callers inherit the latency.",
+      "The throttled service slows; its callers inherit the latency and may exhaust their own thread pools.",
+    safety: "The prior CPU quota is restored on revert and on runner shutdown.",
+    high_blast_radius: false,
+  },
+  {
+    id: "dependency-hang",
+    title: "Dependency hang (timeout)",
+    action_type: "pause",
+    description:
+      "Freeze a service mid-flight so callers block on it instead of getting a fast failure — the classic missing-timeout incident.",
+    mechanism:
+      "Docker pause (freezer cgroup). The container stays up and holds its TCP connections, so callers wait on their own deadlines rather than getting connection-refused.",
+    targets: { kind: "any_container" },
+    default_params: { duration_s: 90 },
+    expected_signals: ["traces", "metrics"],
+    signal_lands_on: "callers",
+    observed_reality:
+      "Measured on recommendation: frontend p99 went 29089ms -> 83421ms while the frozen service emitted nothing at all (its exporter is frozen with it), so the target looks idle rather than broken. Everything observable is on the callers — p99 climbing toward their timeout ceiling, then error spans once deadlines expire.",
+    expected_alert:
+      "A p99 latency alert on the CALLERS, or a timeout/deadline-exceeded error alert. A rule watching the target itself cannot fire — it has no data to fire on.",
+    success_criteria:
+      "Caller p99 climbs toward their timeout and an alert covering caller latency or errors fires within the max time-to-detect.",
+    blast_radius:
+      "Callers block on the frozen service and may exhaust connection pools; the effect propagates up the call chain.",
     safety:
-      "The prior CPU quota is restored on revert and on runner shutdown.",
+      "Unpause restores the process exactly as it was — no restart, no state loss. Reverted on window expiry and on runner shutdown.",
+    high_blast_radius: false,
+  },
+  {
+    id: "memory-pressure",
+    title: "Memory pressure",
+    action_type: "memory-pressure",
+    description:
+      "Squeeze a container's memory limit so it runs against a ceiling, testing whether GC pressure and OOM kills are detected before users are.",
+    mechanism:
+      "dockerode memory-limit update (Memory + MemorySwap pinned together, so the kernel applies pressure instead of swapping around it).",
+    targets: { kind: "any_container" },
+    default_params: { duration_s: 180, memory_limit_pct: 25 },
+    expected_signals: ["traces", "metrics"],
+    signal_lands_on: "both",
+    observed_reality:
+      "Measured on cart at 25% (160MB -> 40MB): the target's own p99 went 157ms -> 6237ms, and errors appeared upstream — frontend 0 -> 20, checkout 0 -> 2. Reverts cleanly with no OOM kill at 25%. Squeeze harder and the kernel OOM-kills the process, which the restart policy then quietly repairs — an availability event that leaves almost no trace, which is exactly the blind spot worth auditing.",
+    expected_alert:
+      "A container memory or restart-count alert, or a latency alert once GC pressure bites. An OOM kill may show only as a brief gap in the target's traces.",
+    success_criteria:
+      "Latency degrades or the container restarts under pressure, and an alert covering memory, restarts, or the resulting latency fires.",
+    blast_radius:
+      "The squeezed service slows or restarts; callers see latency and, on an OOM kill, a short outage.",
+    safety:
+      "The original Memory and MemorySwap are captured and restored verbatim, including the case where there was no limit at all.",
+    high_blast_radius: false,
+  },
+  {
+    id: "network-partition",
+    title: "Network partition",
+    action_type: "network-partition",
+    description:
+      "Detach a service from the network so it is unreachable while still running — the split-brain case where the service believes it is healthy and its callers disagree.",
+    mechanism:
+      "Docker network disconnect for the window, then reconnect with the original endpoint aliases restored.",
+    targets: { kind: "any_container" },
+    default_params: { duration_s: 90 },
+    expected_signals: ["traces", "metrics"],
+    signal_lands_on: "callers",
+    observed_reality:
+      "Measured on ad: request volume collapsed 26 -> 0 while the service stayed up, and DNS survived the reconnect (aliases are captured and restored). Note what did NOT happen — frontend logged zero errors, because ad is an optional widget it degrades around. On an optional dependency the ONLY signal is the target's volume going to zero; on a required one, expect caller errors instead. While partitioned the service cannot reach the collector either, so it emits nothing: telemetry identical to being dead, though the process is fine.",
+    expected_alert:
+      "An availability alert on the target's request volume collapsing to zero, plus a connection-error alert on the callers. Volume is the reliable one: a caller that degrades gracefully around an optional dependency never errors at all.",
+    success_criteria:
+      "Callers show connection errors while the target goes quiet, and an alert covering caller errors fires within the max time-to-detect.",
+    blast_radius:
+      "Every caller of the partitioned service fails or retries until it is reattached.",
+    safety:
+      "Endpoint aliases are captured before disconnecting and restored on reconnect — without that, service discovery would stay broken after the experiment ended.",
+    high_blast_radius: false,
+  },
+  {
+    id: "collector-outage",
+    title: "Telemetry collector outage",
+    action_type: "kill-restart",
+    description:
+      "Take the OpenTelemetry collector down: the system keeps serving users perfectly while every signal you monitor it with disappears. Tests whether you can detect being blind.",
+    mechanism: "dockerode stop on the collector, held for the window, then start.",
+    targets: { kind: "named", services: ["otel-collector"] },
+    default_params: { duration_s: 60 },
+    expected_signals: ["traces", "metrics", "logs"],
+    signal_lands_on: "target",
+    observed_reality:
+      "Unlike every other experiment, the fault is the ABSENCE of data everywhere at once. Nothing in the application is broken, so no application alert can fire — only a rule watching ingestion volume or collector health can catch it.",
+    expected_alert:
+      "A telemetry-pipeline alert: ingestion volume dropping to zero, collector up/down, or a heartbeat rule. Application alerts cannot see this and must not be expected to.",
+    success_criteria:
+      "Trace and metric volume collapse across ALL services simultaneously while the app stays healthy, and something covering pipeline health fires.",
+    blast_radius:
+      "No user-facing impact. Total observability loss for the window — including FireDrill's own measurements, which is the point.",
+    safety:
+      "Short window by default. The collector restarts clean; buffered telemetry from that window is lost, which is itself the finding.",
+    high_blast_radius: true,
   },
 ];
 
@@ -167,44 +284,75 @@ export function templateFor(action: ActionType): ExperimentTemplate | undefined 
   return EXPERIMENT_LIBRARY.find((t) => t.action_type === action);
 }
 
-/**
- * Resolve a template's supported services against what recon actually
- * discovered. "*" expands to every discovered non-infra service; an explicit
- * list is intersected with the discovered set. The result is the set of
- * services this fault can be run on *right now*.
- */
-export function resolveTargets(
-  template: ExperimentTemplate,
-  discovered: string[],
-): string[] {
-  const live = discovered.filter((s) => !INFRA_SERVICES.includes(s));
-  if (template.supported_services === "*") return live;
-  const liveSet = new Set(live);
-  return template.supported_services.filter((s) => liveSet.has(s));
+/** Every template that can run against `service` given live capability. */
+export function templatesFor(
+  service: string,
+  caps: Capabilities,
+): ExperimentTemplate[] {
+  return EXPERIMENT_LIBRARY.filter((t) =>
+    resolveTargets(t, caps).includes(service),
+  );
 }
 
 /**
- * Build the capability map: which discovered services can take each action.
- * This is what the planner is allowed to choose from, and what the runner
- * will actually accept.
+ * The services this template can run against RIGHT NOW.
+ *
+ * Matching is alias-tolerant on purpose: recon names services from traces
+ * ("frontend-web") while Docker names them from compose ("frontend"), and a
+ * target resolved on one side must still be findable on the other.
+ */
+export function resolveTargets(
+  template: ExperimentTemplate,
+  caps: Capabilities,
+): string[] {
+  const permitted = new Set(caps.containers.flatMap(namesFor));
+
+  switch (template.targets.kind) {
+    case "any_container":
+      return caps.containers;
+    case "flagged": {
+      const flagged =
+        template.action_type === "errors"
+          ? caps.flags.errors
+          : template.action_type === "latency"
+            ? caps.flags.latency
+            : [];
+      // A flag can name a service whose container is stopped; the runner
+      // reports only running ones, so intersect rather than trust the flag.
+      return flagged.filter((s) => permitted.has(s));
+    }
+    case "named":
+      return template.targets.services.filter((s) => permitted.has(s));
+  }
+}
+
+/**
+ * Build the capability map the planner chooses from: which services can take
+ * each action, given what is live. Actions with no possible target are omitted
+ * entirely rather than offered as empty — the planner should never see a fault
+ * it cannot run.
  */
 export function capabilityMap(
-  discovered: string[],
-): Record<ActionType, string[]> {
-  const map = {} as Record<ActionType, string[]>;
+  caps: Capabilities,
+): Partial<Record<ActionType, string[]>> {
+  const map: Partial<Record<ActionType, string[]>> = {};
   for (const t of EXPERIMENT_LIBRARY) {
-    map[t.action_type] = resolveTargets(t, discovered);
+    const targets = resolveTargets(t, caps);
+    if (!targets.length) continue;
+    // Two templates can share an action (kill-restart and collector-outage);
+    // union them so the action's full target set is offered.
+    map[t.action_type] = [
+      ...new Set([...(map[t.action_type] ?? []), ...targets]),
+    ];
   }
   return map;
 }
 
-/** True if `action` can be run against `service` given what is discovered. */
+/** True if `action` can be run against `service` given live capability. */
 export function isSupported(
   action: ActionType,
   service: string,
-  discovered: string[],
+  caps: Capabilities,
 ): boolean {
-  const t = templateFor(action);
-  if (!t) return false;
-  return resolveTargets(t, discovered).includes(service);
+  return (capabilityMap(caps)[action] ?? []).includes(service);
 }

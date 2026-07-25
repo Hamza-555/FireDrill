@@ -22,8 +22,14 @@ import {
   expandPlaybook,
   checkGuardrails,
   resolveTargetServices,
+  scopeToDiscovered,
 } from "@firedrill/shared";
-import { queryTraceStats, type TraceStats } from "@firedrill/signoz";
+import { refreshCapabilities } from "../lib/capabilities";
+import {
+  queryTraceStats,
+  listAlertRules,
+  type TraceStats,
+} from "@firedrill/signoz";
 import type { LLMUsage } from "@firedrill/otel";
 import { db, logEvent, persistSpend } from "../lib/db";
 import { structuredLLM } from "../lib/anthropic";
@@ -91,11 +97,20 @@ export async function runPlan(
     (services as ServiceRow[]).map((s) => [s.signoz_service_name, s]),
   );
 
+  // What the target system can actually take right now, asked of the runner
+  // rather than read off a hardcoded list — so a stopped container or a flag
+  // the demo no longer ships simply stops being offered. Scoped to what recon
+  // discovered once here at the boundary: capability speaks Docker's names,
+  // everything downstream speaks trace names and needs a services row to hang
+  // an experiment on. BOTH planning paths need it, so it is fetched before the
+  // explicit-playbook branch rather than inside the AI one.
+  const caps = scopeToDiscovered(await refreshCapabilities(orgId), discovered);
+
   // ── Explicit playbook: deterministic, no LLM ────────────────────
   // The steps were authored by a human (or generated and then reviewed), so
   // there is nothing to design. Same input → same experiments, every run.
   if (playbook && isExplicit(playbook)) {
-    const expansion = expandPlaybook(playbook, discovered);
+    const expansion = expandPlaybook(playbook, caps);
     const blocked = checkGuardrails(playbook, expansion);
     if (blocked) throw new Error(`plan: ${blocked}`);
     for (const w of expansion.warnings) console.warn(`plan: ${w}`);
@@ -142,15 +157,30 @@ export async function runPlan(
     endMs,
   });
 
-  // The capability map: which discovered services can take which fault. This
-  // is the Experiment Library intersected with reality — the planner may only
-  // choose from it, and we enforce that deterministically after the call.
+  // What monitoring ALREADY exists. Without this the planner invents a fresh
+  // expected_alert_name every run — a name that by definition does not exist,
+  // so the drill reports a blind spot, remediation creates that rule, and the
+  // next run invents a different name and reports a blind spot again. Observed
+  // live: three rules on `ad` ("ad-error-rate-high", "ad service error rate
+  // high", "HighErrorRate-ad") from three runs of the same experiment. Showing
+  // the planner the real inventory is what lets an AI-planned drill converge
+  // the way an explicit playbook already does.
+  const existingAlerts = await listAlertRules().catch((err) => {
+    console.warn(`plan: could not list alert rules (${err.message}) — the planner will name expectations blind`);
+    return [];
+  });
+
+  // The capability map: which services can take which fault. This is the
+  // Experiment Library intersected with REALITY — asked of the runner rather
+  // than read off a hardcoded list, so a stopped container or a flag the demo
+  // no longer ships simply stops being offered. The planner may only choose
+  // from it, and we enforce that deterministically after the call.
   // A playbook narrows it further: only its target services, only its allowed
   // fault types. The planner literally cannot see anything outside that box.
   const warnings: string[] = [];
   const allowedServices = playbook
-    ? resolveTargetServices(playbook.spec.targets, discovered)
-    : discovered;
+    ? resolveTargetServices(playbook.spec.targets, caps)
+    : caps.containers;
   if (playbook && !allowedServices.length) {
     throw new Error(
       "plan: playbook targets matched no discovered services — nothing to attack",
@@ -161,7 +191,7 @@ export async function runPlan(
     : [];
 
   const capabilities = narrowCapabilities(
-    capabilityMap(discovered),
+    capabilityMap(caps),
     allowedServices,
     allowedActions,
   );
@@ -186,6 +216,7 @@ export async function runPlan(
       edges as EdgeRow[],
       stats,
       capabilities,
+      existingAlerts.map((a) => a.name).filter(Boolean),
       playbook?.spec.plan.focus,
     ),
     maxTokens: 2560,
@@ -212,7 +243,7 @@ export async function runPlan(
     // Enforce the Experiment Library: even though the prompt lists only valid
     // faults, a hallucinated (service, action) pair is dropped rather than
     // dispatched to the runner, which would reject it anyway.
-    if (!isSupported(exp.action_type, exp.service_name, discovered)) {
+    if (!isSupported(exp.action_type, exp.service_name, caps)) {
       const m = `"${exp.action_type}" not supported on "${exp.service_name}" — skipped`;
       console.warn(`plan: ${m}`);
       warnings.push(m);
@@ -288,7 +319,7 @@ async function persistExperiment(
 // Restrict the capability map to the playbook's services and fault types. The
 // planner is shown ONLY what survives, so out-of-scope options never appear.
 function narrowCapabilities(
-  map: Record<ActionType, string[]>,
+  map: Partial<Record<ActionType, string[]>>,
   allowedServices: string[],
   allowedActions: ActionType[],
 ): Record<ActionType, string[]> {
@@ -323,6 +354,16 @@ invent new ones. Rules you must follow:
   hypothesis about the monitoring, and it is the most important field — we are
   auditing whether the system would actually notice this failure. Use the
   library entry's expected signals and alert as your starting point.
+- expected_alert_name MUST come from the "Alert rules already configured" list
+  whenever one of those rules plausibly covers the service and fault you chose
+  — copy that name EXACTLY. Do not invent a new name for coverage that already
+  exists: a name nobody configured can never fire, so the drill would report a
+  blind spot that is really just a naming mismatch. Only when nothing in the
+  list covers the pair, invent a name in the form <service>-error-count-high
+  for error/availability faults or <service>-p99-latency-high for latency and
+  saturation faults, so the same gap gets the same name on every run.
+- max_time_to_detect_s must be at least 300. The alert evaluator lags the data
+  it evaluates by minutes, so a tighter budget fails a working alert.
 - Prefer experiments that stress dependency edges and entry points, where a
   fault has the widest blast radius.
 - Design AT MOST ${maxExperiments} experiment${maxExperiments === 1 ? "" : "s"}.
@@ -348,7 +389,22 @@ function buildLibrarySection(
       `- runnable targets: ${targets.join(", ")}`,
       `- default params: ${JSON.stringify(t.default_params)}`,
       `- expected signals: ${t.expected_signals.join("/")}`,
+      // Where the fault is actually visible. Without this the planner writes
+      // hypotheses about the target's own error rate for faults that make the
+      // target stop emitting entirely — an expectation nothing can satisfy.
+      `- signal lands on: ${t.signal_lands_on}${
+        t.signal_lands_on === "callers"
+          ? " (the target goes QUIET — do not expect its own error rate to move)"
+          : ""
+      }`,
       `- good alert: ${t.expected_alert}`,
+      // Measured behaviour beats the model's prior about what a fault "should"
+      // do. This is what stops hypotheses like "injecting a 50% error rate"
+      // when the flag is a boolean that yields ~4%.
+      ...(t.observed_reality ? [`- MEASURED: ${t.observed_reality}`] : []),
+      ...(t.high_blast_radius
+        ? ["- HIGH BLAST RADIUS: only pick this if the request calls for it."]
+        : []),
     ].join("\n");
   }).filter(Boolean);
 
@@ -360,6 +416,7 @@ function buildUserPrompt(
   edges: EdgeRow[],
   stats: TraceStats[],
   capabilities: Record<string, string[]>,
+  existingAlertNames: string[],
   focus?: string,
 ): string {
   const inbound = new Set(edges.map((e) => e.to_service));
@@ -384,6 +441,10 @@ function buildUserPrompt(
     ? `\nOperator focus for this run (weight it heavily): ${focus}\n`
     : "";
 
+  const alertLines = existingAlertNames.length
+    ? existingAlertNames.map((n) => `- ${n}`).join("\n")
+    : "- (none configured — every fault here is currently unmonitored)";
+
   return `Target system topology (discovered from traces).
 ${focusLine}
 Services:
@@ -391,6 +452,10 @@ ${serviceLines}
 
 Dependencies (caller -> callee):
 ${edgeLines}
+
+Alert rules already configured in SigNoz (reuse these names exactly when one
+covers the service and fault you pick):
+${alertLines}
 
 Available experiments (choose only from these (service, fault) pairs):
 ${buildLibrarySection(capabilities)}

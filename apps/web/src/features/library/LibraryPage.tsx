@@ -1,31 +1,15 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   EXPERIMENT_LIBRARY,
   resolveTargets,
+  type Capabilities,
   type ExperimentTemplate,
 } from "@firedrill/shared";
 import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
-import { supabase } from "@/lib/supabase";
+import { useCapabilities, EMPTY_CAPS } from "@/lib/capabilities";
 import { Card, Chip, Mono, Note } from "@/ui/primitives";
 
-// The discovered service names for this org, used to show which library faults
-// are actually runnable against the live system right now.
-function useDiscoveredServices(orgId: string | undefined) {
-  return useQuery({
-    queryKey: ["service-names", orgId],
-    enabled: !!orgId,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("services")
-        .select("signoz_service_name")
-        .eq("org_id", orgId!);
-      if (error) throw error;
-      return (data ?? []).map((r) => r.signoz_service_name as string);
-    },
-  });
-}
 
 const SIGNAL_TONE: Record<string, string> = {
   traces: "border-info/30 text-info",
@@ -48,13 +32,13 @@ function Detail({ term, children }: { term: string; children: React.ReactNode })
 
 function TemplateCard({
   template,
-  discovered,
+  caps,
 }: {
   template: ExperimentTemplate;
-  discovered: string[];
+  caps: Capabilities;
 }) {
   const [open, setOpen] = useState(false);
-  const targets = resolveTargets(template, discovered);
+  const targets = resolveTargets(template, caps);
   const runnable = targets.length > 0;
 
   return (
@@ -110,10 +94,12 @@ function TemplateCard({
                 </span>
               ) : (
                 <span className="text-faint">
-                  {template.supported_services === "*"
-                    ? "any discovered service"
-                    : template.supported_services.join(", ")}{" "}
-                  — none deployed here
+                  {template.targets.kind === "any_container"
+                    ? "any running container"
+                    : template.targets.kind === "flagged"
+                      ? "services with a demo failure flag"
+                      : template.targets.services.join(", ")}{" "}
+                  — none available here
                 </span>
               )}
             </Detail>
@@ -148,10 +134,11 @@ function TemplateCard({
 
 export function LibraryPage() {
   const { currentOrg } = useOrg();
-  const { data: discovered = [] } = useDiscoveredServices(currentOrg?.id);
+  const { data: state } = useCapabilities(currentOrg?.id);
+  const caps = state?.caps ?? EMPTY_CAPS;
 
   const runnableCount = EXPERIMENT_LIBRARY.filter(
-    (t) => resolveTargets(t, discovered).length > 0,
+    (t) => resolveTargets(t, caps).length > 0,
   ).length;
 
   return (
@@ -159,10 +146,10 @@ export function LibraryPage() {
       title="Experiment Library"
       subtitle="The vetted menu of chaos experiments FireDrill can run. The planner selects from this catalog — it never invents a fault. Targets shown are intersected with the services recon actually discovered."
     >
-      {discovered.length === 0 ? (
+      {caps.containers.length === 0 ? (
         <Note icon="◇">
-          Nothing discovered yet, so no fault has a live target. Run recon to
-          populate the service catalog.
+          No live capability yet, so no fault has a target. Run recon — it asks
+          the runner what the target system can actually take right now.
         </Note>
       ) : (
         <p className="text-sm text-muted">
@@ -175,15 +162,15 @@ export function LibraryPage() {
           </strong>{" "}
           runnable against{" "}
           <strong className="font-semibold text-fg">
-            {discovered.length}
+            {caps.containers.length}
           </strong>{" "}
-          discovered services.
+          targetable services.
         </p>
       )}
 
       <div className="space-y-3">
         {EXPERIMENT_LIBRARY.map((t) => (
-          <TemplateCard key={t.id} template={t} discovered={discovered} />
+          <TemplateCard key={t.id} template={t} caps={caps} />
         ))}
       </div>
     </Page>

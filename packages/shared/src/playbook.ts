@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ActionType, ExpectedDetection } from "./experiment";
-import { TelemetrySignal, INFRA_SERVICES, templateFor, resolveTargets } from "./library";
+import { TelemetrySignal, templateFor, resolveTargets } from "./library";
+import type { Capabilities } from "./capabilities";
 
 // ── Playbooks ─────────────────────────────────────────────────────────
 //
@@ -56,6 +57,7 @@ export const PlaybookStepParams = z.object({
   error_rate: z.number().min(0).max(1).optional(),
   error_status_code: z.number().int().min(400).max(599).optional(),
   cpu_load_pct: z.number().int().min(10).max(100).optional(),
+  memory_limit_pct: z.number().int().min(5).max(90).optional(),
 });
 export type PlaybookStepParams = z.infer<typeof PlaybookStepParams>;
 
@@ -204,15 +206,18 @@ export interface ExpansionResult {
 }
 
 /**
- * Resolve `spec.targets` against discovered services. Infra is always removed
- * (killing flagd would disable our own fault injection), then `exclude`.
+ * Resolve `spec.targets` against live capability, then apply `exclude`.
+ *
+ * Harness containers (flagd, load-generator) are already absent from
+ * caps.containers — the runner refuses them at the source rather than every
+ * caller re-filtering a denylist it might forget to update.
  */
 export function resolveTargetServices(
   targets: PlaybookTargets,
-  discovered: string[],
+  caps: Capabilities,
 ): string[] {
-  const excluded = new Set([...INFRA_SERVICES, ...targets.exclude]);
-  const live = discovered.filter((s) => !excluded.has(s));
+  const excluded = new Set(targets.exclude);
+  const live = caps.containers.filter((s) => !excluded.has(s));
   if (targets.services === "*") return live;
   const liveSet = new Set(live);
   return targets.services.filter((s) => liveSet.has(s));
@@ -227,12 +232,12 @@ export function resolveTargetServices(
  */
 export function expandPlaybook(
   pb: Playbook,
-  discovered: string[],
+  caps: Capabilities,
 ): ExpansionResult {
   const warnings: string[] = [];
   const experiments: ExpandedExperiment[] = [];
   const steps = pb.spec.steps ?? [];
-  const defaultTargets = resolveTargetServices(pb.spec.targets, discovered);
+  const defaultTargets = resolveTargetServices(pb.spec.targets, caps);
 
   for (const [i, step] of steps.entries()) {
     const label = step.name ?? `${step.action} (step ${i + 1})`;
@@ -251,8 +256,8 @@ export function expandPlaybook(
     // reality: a playbook written against staging shouldn't silently no-op here.
     let services = step.services ?? defaultTargets;
     if (step.services) {
-      const excluded = new Set([...INFRA_SERVICES, ...pb.spec.targets.exclude]);
-      const liveSet = new Set(discovered.filter((s) => !excluded.has(s)));
+      const excluded = new Set(pb.spec.targets.exclude);
+      const liveSet = new Set(caps.containers.filter((s) => !excluded.has(s)));
       const missing = step.services.filter((s) => !liveSet.has(s));
       if (missing.length) {
         warnings.push(
@@ -263,7 +268,7 @@ export function expandPlaybook(
     }
 
     // The library is the authority on which faults a service can actually take.
-    const runnable = resolveTargets(template, discovered);
+    const runnable = resolveTargets(template, caps);
     const supported = services.filter((s) => runnable.includes(s));
     const unsupported = services.filter((s) => !runnable.includes(s));
     if (unsupported.length) {

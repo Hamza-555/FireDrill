@@ -5,6 +5,7 @@ import {
   resolveTargetServices,
   capabilityMap,
   isExplicit,
+  type Capabilities,
   type Playbook,
 } from "@firedrill/shared";
 
@@ -18,15 +19,15 @@ import {
  */
 export function PlaybookPreview({
   playbook,
-  discovered,
+  caps,
 }: {
   playbook: Playbook;
-  discovered: string[];
+  caps: Capabilities;
 }) {
   const view = useMemo(() => {
-    const targets = resolveTargetServices(playbook.spec.targets, discovered);
+    const targets = resolveTargetServices(playbook.spec.targets, caps);
     if (isExplicit(playbook)) {
-      const expansion = expandPlaybook(playbook, discovered);
+      const expansion = expandPlaybook(playbook, caps);
       return {
         mode: "explicit" as const,
         targets,
@@ -35,7 +36,7 @@ export function PlaybookPreview({
         runnable: {} as Record<string, string[]>,
       };
     }
-    const full = capabilityMap(discovered);
+    const full = capabilityMap(caps);
     const allowed = playbook.spec.plan.actions;
     const runnable: Record<string, string[]> = {};
     for (const [action, list] of Object.entries(full)) {
@@ -52,7 +53,7 @@ export function PlaybookPreview({
         ? null
         : "No runnable (service, fault) combination — the planner would have nothing to choose from.",
     };
-  }, [playbook, discovered]);
+  }, [playbook, caps]);
 
   const guardrail = playbook.spec.guardrails.max_total_fault_s;
   const total = view.expansion?.totalFaultSeconds ?? 0;

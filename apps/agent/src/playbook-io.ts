@@ -20,6 +20,7 @@ import {
   isExplicit,
   resolveTargetServices,
   capabilityMap,
+  type Capabilities,
   type ExpansionResult,
 } from "@firedrill/shared";
 import { db } from "./lib/db";
@@ -96,12 +97,12 @@ export interface PlaybookPreview {
  */
 export function previewPlaybook(
   pb: Playbook,
-  discovered: string[],
+  caps: Capabilities,
 ): PlaybookPreview {
-  const targets = resolveTargetServices(pb.spec.targets, discovered);
+  const targets = resolveTargetServices(pb.spec.targets, caps);
   const warnings: string[] = [];
 
-  if (!discovered.length) {
+  if (!caps.containers.length) {
     warnings.push("Service catalog is empty — run recon first.");
   }
   if (!targets.length) {
@@ -111,7 +112,7 @@ export function previewPlaybook(
   }
 
   if (isExplicit(pb)) {
-    const expansion = expandPlaybook(pb, discovered);
+    const expansion = expandPlaybook(pb, caps);
     const blocked = checkGuardrails(pb, expansion);
     return {
       mode: "explicit",
@@ -125,7 +126,7 @@ export function previewPlaybook(
 
   // AI mode: report the box the planner will be confined to.
   const allowed = pb.spec.plan.actions;
-  const full = capabilityMap(discovered);
+  const full = capabilityMap(caps);
   const runnable: Record<string, string[]> = {};
   for (const [action, list] of Object.entries(full)) {
     if (allowed.length && !allowed.includes(action as never)) continue;

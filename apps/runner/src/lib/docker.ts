@@ -6,6 +6,7 @@
 // physically cannot kill FireDrill's own services, other projects, or system
 // containers — regardless of what it's asked to do.
 import Docker from "dockerode";
+import { containerFor } from "@firedrill/shared";
 
 // The demo's compose project name (dir basename). Override if you renamed it.
 const PROJECT = process.env.RUNNER_COMPOSE_PROJECT ?? "demo";
@@ -20,12 +21,6 @@ export function getDocker(): Docker {
   return docker;
 }
 
-// A few trace/service names differ from the container name. Recon reports the
-// trace service name; the runner acts on containers.
-const NAME_ALIASES: Record<string, string> = {
-  "frontend-web": "frontend",
-};
-
 export interface DemoContainer {
   id: string;
   name: string; // container name, no leading slash
@@ -36,7 +31,9 @@ export interface DemoContainer {
 export async function resolveDemoContainer(
   target: string,
 ): Promise<DemoContainer> {
-  const wanted = NAME_ALIASES[target] ?? target;
+  // Recon reports trace service names; the runner acts on containers. The alias
+  // map lives in @firedrill/shared so both sides resolve names identically.
+  const wanted = containerFor(target);
   const d = getDocker();
   const list = await d.listContainers({
     all: true,
