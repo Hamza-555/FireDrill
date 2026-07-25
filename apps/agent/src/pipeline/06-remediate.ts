@@ -17,6 +17,8 @@ import {
   RemediationPayload,
   CreateAlertPayload,
   CreateDashboardPayload,
+  templateForTarget,
+  type ActionType,
   type RemediateOutput as RemediateOutputT,
 } from "@firedrill/shared";
 import type { RemediationAction as RemediationActionT } from "@firedrill/shared";
@@ -38,6 +40,7 @@ interface ExperimentRow {
   audit_run_id: string | null;
   params: Record<string, unknown>;
   expected_detection: Record<string, unknown>;
+  action_type: string;
   service: { signoz_service_name: string } | null;
 }
 
@@ -65,7 +68,7 @@ export async function runRemediate(
   const { data: exp, error: expErr } = await supabase
     .from("experiments")
     .select(
-      "org_id, audit_run_id, params, expected_detection, service:services(signoz_service_name)",
+      "org_id, audit_run_id, action_type, params, expected_detection, service:services(signoz_service_name)",
     )
     .eq("id", experimentId)
     .single<ExperimentRow>();
@@ -124,7 +127,11 @@ export async function runRemediate(
     schema: RemediateOutput,
     toolName: "submit_remediations",
     toolDescription: "Submit the fixes to propose for these findings.",
-    system: systemPrompt(serviceName),
+    system: systemPrompt(
+      serviceName,
+      templateForTarget(exp.action_type as ActionType, serviceName)
+        ?.signal_lands_on === "pipeline",
+    ),
     user: buildUserPrompt(serviceName, findings as FindingRow[], {
       impact,
       durationS,
@@ -178,6 +185,7 @@ export async function runRemediate(
       // Rescale count thresholds from the observation window to the alert's
       // evaluation window. Non-negotiable correctness step, not a nicety.
       retargetCountThreshold(r.payload as Record<string, unknown>, impact, durationS);
+      retargetVolumeThreshold(r.payload as Record<string, unknown>, impact, durationS);
     }
     const { data: inserted, error: insErr } = await supabase
       .from("remediations")
@@ -439,6 +447,40 @@ function retargetCountThreshold(
   );
 }
 
+// The same window-scaling problem as retargetCountThreshold, in the opposite
+// direction. A span_count alert fires when volume drops BELOW a threshold, and
+// the model sizes it from total_spans_before — a total over the whole baseline
+// window, not over the 60s the rule evaluates. Left alone on a 180s experiment
+// that threshold is 3x too high, so the rule sits permanently firing on healthy
+// traffic and detects nothing.
+//
+// Place it at a quarter of the normal per-window volume: low enough that
+// ordinary traffic dips (and the load generator's own rhythm) never trip it,
+// high enough that a pipeline outage — which takes volume to zero — always
+// does. Also force it to at least 1: a threshold of "< 0" can never be true.
+function retargetVolumeThreshold(
+  payload: Record<string, unknown>,
+  impact: Record<string, unknown> | null,
+  durationS: number | null,
+): void {
+  if (String(payload.metric ?? "") !== "span_count" || !impact || !durationS) return;
+
+  const evalWindowS = Number(payload.eval_window_s) || 60;
+  const before = Number((impact as any).total_spans_before);
+  if (!Number.isFinite(before) || before <= 0) return;
+
+  const perWindowBefore = before * (evalWindowS / durationS);
+  const target = Math.max(1, Math.floor(perWindowBefore / 4));
+
+  const original = Number(payload.threshold);
+  if (original === target) return;
+  payload.threshold = target;
+  console.warn(
+    `remediate: rescaled span_count threshold ${original} -> ${target} ` +
+      `(${before} spans over ${durationS}s ≈ ${perWindowBefore.toFixed(0)} per ${evalWindowS}s window)`,
+  );
+}
+
 function pickPrimaryFinding(findings: FindingRow[]): FindingRow {
   const order = { critical: 0, high: 1, medium: 2, low: 3 } as Record<string, number>;
   const obs = findings
@@ -461,9 +503,36 @@ function summarizePayload(payload: unknown): string {
   }
 }
 
-function systemPrompt(serviceName: string): string {
+function systemPrompt(serviceName: string, pipelineFault: boolean): string {
   return `You are FireDrill's remediation planner. For each finding — especially
 observability gaps where no alert fired — propose a concrete fix.
+${
+    pipelineFault
+      ? `
+THIS FINDING IS A TELEMETRY BLACKOUT, AND IT CANNOT BE FIXED WITH A SIGNOZ
+ALERT. Do NOT propose create_alert or create_dashboard. Propose exactly one
+config_suggestion.
+
+The reason is measured, not theoretical. When the collector dies the query
+behind any rule returns no rows at all — not a low number, NO SERIES — and a
+threshold rule has nothing to compare, so it never fires. Verified against this
+install: a span-volume rule with operator "<" sat inactive through a 3.5-minute
+total outage, both with and without "alert on absent data" enabled; the
+collector's own otelcol_receiver_accepted_spans metric has matching gaps,
+because it ships through the collector that died. Every in-band signal stops at
+the same instant, so nothing inside the monitoring system can witness the
+monitoring system failing.
+
+Proposing an alert here would create a rule that looks like coverage, reads as
+green, and can never fire — precisely the broken coverage FireDrill exists to
+find. The honest fix is OUT OF BAND: a dead-man's switch. Something outside the
+telemetry pipeline (external uptime monitor, cron job, or a heartbeat the
+platform team already runs) checks that fresh spans are arriving and alerts
+when they stop. Write the config_suggestion to say that, and say plainly why an
+in-SigNoz rule cannot substitute.
+`
+      : ""
+  }
 
 Prefer create_alert for observability gaps. Supported alert metrics:
 - "error_count" (traces): count of error spans in the window. PREFER this for
@@ -473,6 +542,15 @@ Prefer create_alert for observability gaps. Supported alert metrics:
 - "error_log_count" (logs, ERROR/FATAL severity only): use ONLY if the measured
   facts show error logs actually appeared during the fault — many services log
   failures at WARN, which this alert can never see.
+- "span_count" (traces) with operator "<": request VOLUME dropping. Narrow, and
+  it comes with a hard limitation you must respect — it fires only while the
+  series still has data points. If volume reaches exactly zero the query
+  returns no rows at all, and a threshold rule with nothing to compare stays
+  silent. Verified on this install, including with "alert on absent data"
+  turned on. So use it for a partial slowdown, and NEVER as a way to detect
+  something going completely silent — for an outage, alert on the CALLERS'
+  error counts instead, which do produce data. Set service_name to "*" to watch
+  volume across all services, or a service name to watch one.
 
 Threshold sizing: COUNT metrics (error_count, error_log_count) are evaluated
 over ONE eval_window_s window, NOT over the whole fault. The request gives you

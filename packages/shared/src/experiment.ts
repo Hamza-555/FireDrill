@@ -165,6 +165,22 @@ export const ObservationFacts = z.object({
     // Upstream services that call the target, from the recon topology. Empty
     // when the target has no known callers (an entry point).
     callers: z.array(CallerImpact).default([]),
+    // System-wide telemetry volume, every service summed.
+    //
+    // Most faults move one service and leave the rest alone, so this is quiet
+    // context. It exists for the one fault where it is the ONLY signal: take
+    // the collector down and the application keeps serving users perfectly
+    // while every service goes silent at once. There is nothing wrong to
+    // measure — the measuring is what broke — so per-service impact reads as
+    // "nothing happened" and only the total gives it away.
+    //
+    // Free to collect: 04-observe already queries trace stats unfiltered for
+    // caller impact, so this is a sum over rows it has in hand, not a
+    // fourth query shape.
+    total_spans_before: z.number().int().default(0),
+    total_spans_during: z.number().int().default(0),
+    services_reporting_before: z.number().int().default(0),
+    services_reporting_during: z.number().int().default(0),
   }),
   detection: z.object({
     alert_fired: z.boolean(),

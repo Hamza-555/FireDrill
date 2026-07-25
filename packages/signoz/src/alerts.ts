@@ -165,6 +165,33 @@ function buildQuery(payload: CreateAlertPayload): {
         },
         target: payload.threshold,
       };
+    case "span_count":
+      // Telemetry VOLUME, paired with operator "<" — the only alert shape that
+      // can catch the pipeline itself failing.
+      //
+      // Every other rule here counts something going wrong. When the collector
+      // dies there is nothing left to count: error counts are zero, latency has
+      // no samples, and every count-above rule in the account stays silent
+      // forever while the dashboards read green. A count-BELOW rule on
+      // ingestion volume is what notices being blind.
+      //
+      // service_name "*" (or empty) means pipeline-wide rather than one
+      // service, which is what this alert is usually about — the filter key is
+      // omitted entirely rather than sent empty, which SigNoz rejects.
+      return {
+        alertType: "TRACES_BASED_ALERT",
+        spec: {
+          name: "A",
+          signal: "traces",
+          stepInterval: 60,
+          disabled: false,
+          aggregations: [{ expression: "count()" }],
+          ...(svc && svc !== "*"
+            ? { filter: { expression: `serviceName = '${svc}'` } }
+            : {}),
+        },
+        target: payload.threshold,
+      };
     default:
       // error_rate needs a two-query ratio formula; add when 06 requires it.
       throw new Error(

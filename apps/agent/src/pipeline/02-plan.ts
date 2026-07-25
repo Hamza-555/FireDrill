@@ -400,7 +400,9 @@ function buildLibrarySection(
       `- signal lands on: ${t.signal_lands_on}${
         t.signal_lands_on === "callers"
           ? " (the target goes QUIET — do not expect its own error rate to move)"
-          : ""
+          : t.signal_lands_on === "pipeline"
+            ? " (NO service is affected — every service stays healthy and stops reporting at once. Do not expect any per-service alert; the only thing that can fire watches ingestion volume across the whole system)"
+            : ""
       }`,
       `- good alert: ${t.expected_alert}`,
       // Measured behaviour beats the model's prior about what a fault "should"

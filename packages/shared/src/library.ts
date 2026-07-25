@@ -58,7 +58,12 @@ export type TargetRule = z.infer<typeof TargetRule>;
 // and it stops emitting entirely — zero errors, because zero everything. The
 // planner and the audit both need this to avoid expecting a signal in a place
 // that is structurally incapable of producing one.
-export const SignalLocation = z.enum(["target", "callers", "both"]);
+// "pipeline" is the odd one out and the reason this enum earns its keep: the
+// fault lands on the telemetry system itself, so the signal is on NO service.
+// Every service stays healthy and stops reporting at the same moment, which
+// means an alert scoped to any single service is structurally incapable of
+// catching it — only a rule watching ingestion volume can.
+export const SignalLocation = z.enum(["target", "callers", "both", "pipeline"]);
 export type SignalLocation = z.infer<typeof SignalLocation>;
 
 export const ExperimentTemplate = z.object({
@@ -262,13 +267,13 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     targets: { kind: "named", services: ["otel-collector"] },
     default_params: { duration_s: 60 },
     expected_signals: ["traces", "metrics", "logs"],
-    signal_lands_on: "target",
+    signal_lands_on: "pipeline",
     observed_reality:
-      "Unlike every other experiment, the fault is the ABSENCE of data everywhere at once. Nothing in the application is broken, so no application alert can fire — only a rule watching ingestion volume or collector health can catch it.",
+      "Unlike every other experiment, the fault is the ABSENCE of data everywhere at once. Nothing in the application is broken, so no application alert can fire. The collector emits no traces of its own either, so its per-service numbers are empty before AND during: the fault is visible only in system-wide totals. Measured: total spans 6337 -> 20 and services reporting 17 -> 7 over a 120s outage. CRITICALLY, no SigNoz rule catches this. A span-volume rule with operator '<' stayed inactive through a 3.5-minute total outage, with and without alertOnAbsent, because the query returns NO SERIES rather than a low value and a threshold rule has nothing to compare. The collector's own otelcol_receiver_accepted_spans metric shows matching gaps — it ships through the collector that died. Every in-band signal stops at the same instant.",
     expected_alert:
-      "A telemetry-pipeline alert: ingestion volume dropping to zero, collector up/down, or a heartbeat rule. Application alerts cannot see this and must not be expected to.",
+      "Nothing inside SigNoz can catch this, and that is the finding. Detection has to be OUT OF BAND — a dead-man's switch outside the telemetry pipeline that checks fresh spans are still arriving and alerts when they stop. An in-SigNoz volume rule looks like coverage, reads green, and never fires.",
     success_criteria:
-      "Trace and metric volume collapse across ALL services simultaneously while the app stays healthy, and something covering pipeline health fires.",
+      "Trace and metric volume collapse across ALL services simultaneously while the app stays healthy, and the drill reports the blackout as an uncoverable blind spot rather than proposing a rule that cannot fire.",
     blast_radius:
       "No user-facing impact. Total observability loss for the window — including FireDrill's own measurements, which is the point.",
     safety:
@@ -281,7 +286,41 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
 
 /** The template for an action type, or undefined if none is catalogued. */
 export function templateFor(action: ActionType): ExperimentTemplate | undefined {
-  return EXPERIMENT_LIBRARY.find((t) => t.action_type === action);
+  // Prefer the general template. Two templates can share an action_type —
+  // "kill-restart" is both the generic container kill and the collector outage
+  // — and a caller who did not say which target they mean wants the general
+  // one. Use templateForTarget when the target is known; it is almost always
+  // known, and getting this wrong is expensive (see the note there).
+  const candidates = EXPERIMENT_LIBRARY.filter((t) => t.action_type === action);
+  return candidates.find((t) => t.targets.kind !== "named") ?? candidates[0];
+}
+
+/**
+ * The template for an action against a SPECIFIC service.
+ *
+ * A `named` template wins over a general one, because it exists precisely to
+ * say "this container is a special case". Concretely: collector-outage and
+ * kill-restart are both `kill-restart`, and resolving a collector outage to the
+ * generic template got two things wrong at once — the fault was treated as
+ * landing on callers rather than on the pipeline, and the generic template's
+ * measured-history text ("product-catalog went 714 requests -> 0 while frontend
+ * logged 338 errors") was fed to the auditor, which reported those numbers as
+ * this experiment's results. They appeared, identically, in two consecutive
+ * runs of an experiment that measured no per-service data at all.
+ */
+export function templateForTarget(
+  action: ActionType,
+  serviceName?: string | null,
+): ExperimentTemplate | undefined {
+  const candidates = EXPERIMENT_LIBRARY.filter((t) => t.action_type === action);
+  if (candidates.length <= 1) return candidates[0];
+  if (serviceName) {
+    const named = candidates.find(
+      (t) => t.targets.kind === "named" && t.targets.services.includes(serviceName),
+    );
+    if (named) return named;
+  }
+  return candidates.find((t) => t.targets.kind !== "named") ?? candidates[0];
 }
 
 /** Every template that can run against `service` given live capability. */

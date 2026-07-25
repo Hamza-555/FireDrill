@@ -21,13 +21,19 @@ import {
   listAlertRules,
   type ActiveAlert,
 } from "@firedrill/signoz";
-import { ObservationFacts, type ObservationFacts as ObservationFactsT } from "@firedrill/shared";
+import {
+  ObservationFacts,
+  templateForTarget,
+  type ActionType,
+  type ObservationFacts as ObservationFactsT,
+} from "@firedrill/shared";
 import { db, logEvent } from "../lib/db";
 
 interface ExperimentRow {
   id: string;
   org_id: string;
   started_at: string | null;
+  action_type: string;
   params: { duration_s?: number };
   expected_detection: {
     expected_alert_name?: string | null;
@@ -59,7 +65,7 @@ export async function runObserve(
   const { data: exp, error } = await supabase
     .from("experiments")
     .select(
-      "id, org_id, started_at, params, expected_detection, service:services(signoz_service_name)",
+      "id, org_id, started_at, action_type, params, expected_detection, service:services(signoz_service_name)",
     )
     .eq("id", experimentId)
     .single<ExperimentRow>();
@@ -136,11 +142,22 @@ export async function runObserve(
   // flapping LATENCY rule on a different service, while the p99 it watches had
   // actually gone DOWN. That turns the product's central claim (did monitoring
   // notice?) into a coin toss, and hides the real blind spot.
+  // A telemetry-pipeline fault has no service to be about. The collector going
+  // down leaves every service healthy and silent at once, so the only rule that
+  // can catch it watches ingestion volume across the whole account — and such a
+  // rule is named for the pipeline, not for a service, which means the subject
+  // test below would discard the one alert that actually detected the fault.
+  // For those experiments, and only those, an alert naming NO known service is
+  // treated as pipeline-level and therefore relevant.
+  const template = templateForTarget(exp.action_type as ActionType, serviceName);
+  const pipelineFault = template?.signal_lands_on === "pipeline";
+
   const relevantServices = new Set([serviceName, ...callerNames]);
   const isRelevantAlert = (a: ActiveAlert): boolean => {
     if (expectedAlertName !== null && a.name === expectedAlertName) return true;
     const subject = alertSubject(a);
-    return subject !== null && relevantServices.has(subject);
+    if (subject === null) return pipelineFault;
+    return relevantServices.has(subject);
   };
 
   // Baseline: an equal-length window immediately before injection. Unfiltered
@@ -229,6 +246,13 @@ export async function runObserve(
       request_count_during: pick(during, serviceName)?.requestCount ?? 0,
       error_count_before: pick(before, serviceName)?.errorCount ?? 0,
       error_count_during: pick(during, serviceName)?.errorCount ?? 0,
+      // System-wide volume. `before`/`during` are already unfiltered, so this
+      // is a sum over rows we hold — see the note on ObservationFacts for why
+      // a collector outage is invisible without it.
+      total_spans_before: totalSpans(before),
+      total_spans_during: totalSpans(during),
+      services_reporting_before: reportingServices(before),
+      services_reporting_during: reportingServices(during),
     },
     detection: {
       alert_fired: firstAlert !== null,
@@ -317,6 +341,18 @@ function pick(stats: Array<{ service: string }>, name: string) {
         p99LatencyMs: number;
       }
     | undefined;
+}
+
+// Total spans across every reporting service in the window.
+function totalSpans(stats: Array<{ requestCount: number }>): number {
+  return Math.round(stats.reduce((n, s) => n + (s.requestCount || 0), 0));
+}
+
+// How many services reported ANY span. A service with zero spans does not come
+// back as a zero row — it simply is not in the result — so this is a count of
+// rows with traffic, which is exactly "who is still talking to us".
+function reportingServices(stats: Array<{ requestCount: number }>): number {
+  return stats.filter((s) => (s.requestCount || 0) > 0).length;
 }
 
 function sleep(ms: number): Promise<void> {

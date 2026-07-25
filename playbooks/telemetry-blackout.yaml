@@ -1,0 +1,77 @@
+apiVersion: firedrill/v1
+kind: Playbook
+
+metadata:
+  name: telemetry-blackout
+  description: >-
+    Can you detect being blind? Takes the OpenTelemetry collector down while
+    every service keeps serving users perfectly. Nothing is broken, so no
+    application alert can fire — the dashboards stay green and the error
+    counters stay at zero because there is nothing left to count.
+  owner: platform-sre
+  tags: [observability, telemetry, pipeline, flagship]
+
+spec:
+  # The collector is the target, which is unusual and deliberate: it is the one
+  # container whose failure is invisible to everything that watches containers.
+  targets:
+    services:
+      - otel-collector
+
+  steps:
+    - name: collector-outage
+      action: kill-restart
+      services: [otel-collector]
+      params:
+        # Long enough for SigNoz's evaluator (1m frequency, 60s window) to see
+        # a full empty window and act on it. A 60s outage can land entirely
+        # inside one partial window and produce an ambiguous reading.
+        duration_s: 120
+      hypothesis: >-
+        Stopping the collector takes every signal down at once while the
+        application stays healthy. No per-service alert can fire — the services
+        are fine and simply stop reporting — so only a rule watching ingestion
+        volume across the whole system can catch it. If nothing fires, the
+        monitoring cannot tell "healthy" from "not listening".
+      expect:
+        # We assert an alert SHOULD fire because a platform ought to notice
+        # this. It will not, and that gap is the point of the drill.
+        #
+        # Measured, so nobody wastes an afternoon rediscovering it: a span
+        # volume rule with operator "<" sat inactive through a 3.5-minute total
+        # outage, with and without SigNoz's "alert on absent data". When the
+        # collector dies the query returns NO SERIES rather than a low value,
+        # and a threshold rule has nothing to compare. The collector's own
+        # otelcol_receiver_accepted_spans metric has matching gaps — it ships
+        # through the collector that died. Every in-band signal stops at once,
+        # so nothing inside the monitoring system can witness the monitoring
+        # system failing. The real fix is a dead-man's switch outside it.
+        should_alert: true
+        alert_name: telemetry-ingestion-volume-drop
+        max_time_to_detect_s: 180
+        signals: [traces, metrics, logs]
+        rationale: >-
+          Trace, metric and log volume collapse together across every service
+          while the application stays healthy. Any rule that could observe it
+          depends on the pipeline that just died.
+
+  execution:
+    mode: sequential
+    stop_on_failure: true
+    # Give the demo's exporters time to reconnect and backfill before anything
+    # else measures a baseline against a half-recovered pipeline.
+    cooldown_s: 60
+
+  remediation:
+    propose: true
+    # config_suggestion only, and deliberately so. There is no alert or
+    # dashboard that can close this gap — see the note on `expect` above — so
+    # permitting create_alert here would let the drill ship a rule that looks
+    # like coverage and never fires. The fix is advice: run a dead-man's
+    # switch outside the telemetry pipeline.
+    allow: [config_suggestion]
+    require_approval: true
+
+  guardrails:
+    max_total_fault_s: 180
+    max_experiments: 1

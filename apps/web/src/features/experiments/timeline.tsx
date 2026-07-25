@@ -78,6 +78,19 @@ export function summarizeEvent(type: string, body: Record<string, unknown>): str
       const err = `errors ${pct(i.error_rate_before)} → ${pct(i.error_rate_during)}`;
       const target = `${p99}, ${err}, ${i.error_log_count_during ?? 0} error logs`;
 
+      // Telemetry blackout beats every other line. When the whole system stops
+      // reporting at once, the per-service numbers are not just uninteresting —
+      // they are actively misleading, because "0% errors" is what perfect
+      // health and total blindness both look like.
+      const spansBefore = Number(i.total_spans_before ?? 0);
+      const spansDuring = Number(i.total_spans_during ?? 0);
+      if (spansBefore > 0 && spansDuring < spansBefore * 0.25) {
+        return (
+          `telemetry blackout — ${fmt(spansBefore)} → ${fmt(spansDuring)} spans across the system, ` +
+          `${i.services_reporting_before ?? 0} → ${i.services_reporting_during ?? 0} services still reporting`
+        );
+      }
+
       // Some faults barely register on the service they hit — killing a
       // container makes it stop emitting, and a proxy-served delay leaves its
       // spans untouched. Without the upstream line those runs read as "nothing

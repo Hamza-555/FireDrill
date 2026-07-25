@@ -11,7 +11,7 @@
 // hypothesis and expected_detection, so audit needs no direct SigNoz access.
 import {
   AuditOutput,
-  templateFor,
+  templateForTarget,
   type ActionType,
   type AuditOutput as AuditOutputT,
 } from "@firedrill/shared";
@@ -76,7 +76,12 @@ export async function runAudit(experimentId: string): Promise<AuditResult> {
     toolName: "submit_audit",
     toolDescription:
       "Submit the findings from auditing this chaos experiment's results.",
-    system: SYSTEM_PROMPT,
+    system: systemPrompt(
+      templateForTarget(
+        exp.action_type as ActionType,
+        exp.service?.signoz_service_name,
+      )?.signal_lands_on === "pipeline",
+    ),
     user: buildUserPrompt(exp, facts),
     maxTokens: 2048,
     experimentId,
@@ -136,9 +141,27 @@ function extractFacts(events: EventRow[]): Facts | null {
   };
 }
 
-const SYSTEM_PROMPT = `You are FireDrill's auditor. A chaos experiment ran
+// The caller guidance below is load-bearing for most faults and actively
+// harmful for a pipeline fault, where there ARE no caller rows — so the prompt
+// is built per experiment rather than being one static string.
+//
+// Observed live on the first collector-outage run: with `callers: []` and every
+// target number zero, the model produced a confident resilience_gap citing
+// "frontend logged 338 and 148 errors across the two measured runs" and
+// per-service request counts for product-catalog and recommendation. None of
+// those numbers existed anywhere in the facts, and there had been one run, not
+// two. Told to find caller impact and given no callers, it invented some. Hence
+// both the hard citation rule and the pipeline branch.
+function systemPrompt(pipelineFault: boolean): string {
+  return `You are FireDrill's auditor. A chaos experiment ran
 against a service and we measured what happened. Classify the results into
 findings.
+
+EVERY NUMBER YOU CITE MUST APPEAR IN THE FACTS BELOW. Do not estimate, infer,
+or carry over figures from other experiments. If a number you would like to
+quote is not in the facts, it was not measured — say that it was not measured
+rather than supplying a plausible value. A finding built on an invented number
+is worse than no finding, because someone will act on it.
 
 Two kinds of finding:
 - "resilience_gap": the system handled the fault badly (errors spiked, latency
@@ -166,7 +189,23 @@ Read the raw counts, not just the rates: "0 of 4 requests failed" is weak
 evidence of anything, while "0 errors across 300 requests during a 50%%
 error-injection" means the fault likely never reached the service.
 
-SOME FAULTS ARE INVISIBLE ON THE SERVICE THEY HIT. Always compare the target's
+${
+    pipelineFault
+      ? `THIS FAULT HIT THE TELEMETRY PIPELINE ITSELF, NOT A SERVICE. The
+application stayed healthy throughout and every service stopped reporting at
+the same moment. Judge it ONLY on the system-wide telemetry line. Specifically:
+  - There are no caller rows, and there is no per-service breakdown. That is
+    not missing data to be worked around — it is the finding. Do not describe
+    any individual service's errors, requests or latency; none were measured.
+  - The target is the collector, which emits no traces of its own, so its
+    numbers are zero before AND during. That is not evidence of anything.
+  - No application alert can fire in this state: there is nothing left to
+    count, so every count-above rule stays silent and every dashboard reads
+    green. Not noticing is the failure.
+  - The only rule that can catch this watches ingestion volume itself and fires
+    when volume DROPS. A resilience_gap is usually the wrong call here — the
+    system was resilient; the monitoring was not.`
+      : `SOME FAULTS ARE INVISIBLE ON THE SERVICE THEY HIT. Always compare the target's
 numbers against the caller rows and judge impact on wherever the signal
 actually landed. Two shapes to recognise:
   - Killing a container makes it stop emitting entirely: the target shows
@@ -178,8 +217,19 @@ In both cases monitoring that watches only the target's own error rate or
 latency is the blind spot — say so, and name the service where the signal
 really appeared.
 
+WATCH THE SYSTEM-WIDE TELEMETRY LINE. One service going quiet is an outage of
+that service. EVERY service going quiet at once, while nothing is reported
+broken, is a telemetry-pipeline failure: the application is fine and the
+monitoring has gone blind. That is the most severe observability_gap there is,
+because in that state NO application alert can fire — there is nothing left to
+count — and every dashboard reads as healthy. Do not describe it as "no impact"
+and do not propose an application alert for it; the only rule that can catch it
+watches ingestion volume itself and fires when volume DROPS.`
+  }
+
 Be terse: produce AT MOST 2 findings, keep each title under ~8 words and each
 explanation to 1-2 sentences. Prefer a few sharp findings over many weak ones.`;
+}
 
 function buildUserPrompt(exp: ExperimentRow, facts: Facts): string {
   const i = facts.impact as Record<string, any>;
@@ -192,17 +242,26 @@ function buildUserPrompt(exp: ExperimentRow, facts: Facts): string {
   // injection "never reached the service" when the flag is a boolean whose
   // measured yield is ~4%, and treated a killed container's zero error rate as
   // evidence of health rather than of it having stopped emitting.
-  const template = templateFor(exp.action_type as ActionType);
+  const template = templateForTarget(
+    exp.action_type as ActionType,
+    exp.service?.signoz_service_name,
+  );
   const mechanics = template
     ? `
 
-How this fault behaves (measured, not assumed)
+BACKGROUND ON THIS CLASS OF FAULT — from earlier, unrelated runs. Use it to
+interpret this experiment's numbers. Any figure appearing here is from a
+DIFFERENT experiment: never repeat one as a result of this one.
   mechanism:        ${template.mechanism}
   signal lands on:  ${template.signal_lands_on}${
     template.signal_lands_on === "callers"
       ? " — the target goes QUIET by design; its own flat error rate is NOT evidence the fault failed"
-      : ""
-  }${template.observed_reality ? `\n  measured:         ${template.observed_reality}` : ""}`
+      : template.signal_lands_on === "pipeline"
+        ? " — the telemetry system ITSELF is the casualty. No service is broken and none can be: judge this on the system-wide totals below, never on the target's own numbers, which are empty by design"
+        : ""
+  }${template.observed_reality ? `\n  seen previously:  ${template.observed_reality}` : ""}
+
+This experiment's own measurements begin below.`
     : "";
 
   return `Experiment
@@ -218,7 +277,7 @@ Measured impact
   error rate:  ${pct(i.error_rate_before)} -> ${pct(i.error_rate_during)}
   p99 latency: ${num(i.p99_latency_ms_before)}ms -> ${num(i.p99_latency_ms_during)}ms
   error logs (ERROR/FATAL severity) during: ${i.error_log_count_during ?? 0}
-${callerLines(i.callers)}
+${callerLines(i.callers, template?.signal_lands_on === "pipeline")}${telemetryLines(i)}
 Detection
   alert fired: ${facts.detection.alert_fired ? `YES — ${d.alert_name ?? "?"} in ${d.time_to_detect_s ?? "?"}s (matched expected: ${d.matched_expected_alert ?? false})` : "NO alert fired"}
   expected rule in SigNoz: ${describeRuleExistence(d.expected_alert_exists, ed.expected_alert_name)}
@@ -227,8 +286,14 @@ Produce the findings.`;
 }
 
 // Upstream callers, so the model can see a fault that only shows one hop up.
-function callerLines(callers: unknown): string {
+function callerLines(callers: unknown, pipelineFault = false): string {
   const rows = Array.isArray(callers) ? callers : [];
+  // Saying "entry point" about the collector invites exactly the wrong
+  // reasoning: it is not an entry point, it is out of band. Nothing calls it
+  // over HTTP and no per-service impact exists to be found.
+  if (pipelineFault) {
+    return "\nCallers of this service: not applicable — the collector is out of band, and no per-service impact was measured for this fault. Do not describe any.\n";
+  }
   if (!rows.length) return "\nCallers of this service: none known (entry point).\n";
   const body = rows
     .map(
@@ -239,6 +304,26 @@ function callerLines(callers: unknown): string {
     )
     .join("\n");
   return `\nCallers of this service (upstream impact):\n${body}\n`;
+}
+
+// System-wide volume, so the model can tell one service going quiet apart from
+// all of them going quiet. Only worth spending prompt tokens on when it moved:
+// on a normal experiment the totals barely budge and the line is noise, but on
+// a collector outage it is the entire story.
+function telemetryLines(i: Record<string, any>): string {
+  const before = Number(i.total_spans_before ?? 0);
+  const during = Number(i.total_spans_during ?? 0);
+  const svcBefore = Number(i.services_reporting_before ?? 0);
+  const svcDuring = Number(i.services_reporting_during ?? 0);
+  if (!before && !during) return "";
+
+  const collapsed = before > 0 && during < before * 0.25;
+  const note = collapsed
+    ? "\n  NOTE: telemetry across the WHOLE system collapsed, not just the target."
+    : "";
+  return `\nSystem-wide telemetry (every service summed)
+  total spans:        ${before} -> ${during}
+  services reporting: ${svcBefore} -> ${svcDuring}${note}\n`;
 }
 
 function describeRuleExistence(
