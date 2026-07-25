@@ -128,7 +128,23 @@ export const PlaybookRemediation = z.object({
   propose: z.boolean().default(true),
   // Which fix types may be proposed. Narrow this to keep a drill read-only in
   // spirit ("suggest, don't offer to write").
-  allow: z.array(RemediationAction).default(["create_alert", "create_dashboard", "config_suggestion"]),
+  //
+  // create_watchdog belongs in the default. It was added to the enum with the
+  // n8n work and this literal was not updated with it, so every ad-hoc audit
+  // launched from the UI silently forbade the one fix that works for a
+  // telemetry blackout: stage 06 proposed it, the policy filter dropped it, and
+  // the drill fell back to a written suggestion. Only the committed
+  // telemetry-blackout.yaml, which names the action explicitly, ever produced a
+  // watchdog. Approval is still required, and remediation already degrades to
+  // config_suggestion when n8n is not configured.
+  allow: z
+    .array(RemediationAction)
+    .default([
+      "create_alert",
+      "create_dashboard",
+      "create_watchdog",
+      "config_suggestion",
+    ]),
   // Applying a fix to SigNoz ALWAYS requires human approval, this field exists
   // to make that explicit in the artifact, and is rejected if set to false.
   require_approval: z.literal(true).default(true),
