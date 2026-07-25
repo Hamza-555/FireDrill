@@ -15,6 +15,7 @@
     "playbook": "tsx scripts/run-playbook.ts",
     "generate": "tsx scripts/run-generate-playbook.ts",
     "report": "tsx scripts/run-report.ts",
+    "self-dashboard": "tsx scripts/run-self-dashboard.ts",
     "mcp": "tsx scripts/run-mcp.ts",
     "start": "tsx src/server.ts",
     "dev": "tsx watch src/server.ts"

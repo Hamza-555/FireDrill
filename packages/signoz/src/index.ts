@@ -23,6 +23,10 @@ export {
   type CreatedDashboard,
 } from "./dashboards";
 export {
+  createSelfObservabilityDashboard,
+  type SelfDashboard,
+} from "./self-dashboard";
+export {
   listSignozMcpTools,
   listServicesViaMcp,
   callSignozTool,

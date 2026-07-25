@@ -3,7 +3,7 @@
 // this wrapper. It records gen_ai.* attributes + computed cost, and returns
 // the usage roll-up the caller persists into ai_spend.
 import { trace, SpanStatusCode } from "@opentelemetry/api";
-import { GENAI_ATTR } from "@firedrill/shared";
+import { GENAI_ATTR, agentForSpendStage } from "@firedrill/shared";
 
 const tracer = trace.getTracer("firedrill-genai");
 
@@ -62,6 +62,11 @@ export async function withLLMSpan<T extends HasUsage>(
       span.setAttribute(GENAI_ATTR.OPERATION, meta.operation ?? "chat");
       span.setAttribute(GENAI_ATTR.REQUEST_MODEL, meta.model);
       span.setAttribute(GENAI_ATTR.PIPELINE_STAGE, meta.stage);
+      // Stamp the agent that owns this stage, so SigNoz can group spend and
+      // latency by "Planner Agent" rather than by "02-plan". Falls back to the
+      // raw stage for anything the roster does not cover.
+      const agent = agentForSpendStage(meta.stage);
+      span.setAttribute(GENAI_ATTR.AGENT, agent?.name ?? meta.stage);
       if (meta.experimentId) {
         span.setAttribute(GENAI_ATTR.EXPERIMENT_ID, meta.experimentId);
       }

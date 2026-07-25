@@ -28,6 +28,12 @@ export const GENAI_ATTR = {
   // custom (not in semconv, prefixed to avoid collision)
   COST_USD: "firedrill.gen_ai.cost.usd",
   PIPELINE_STAGE: "firedrill.pipeline.stage",
+  // Which of the five agents made the call. Redundant with PIPELINE_STAGE
+  // today — it is derived from it — but it is the label a human wants on a
+  // chart. "Audit Agent spent $0.21" reads; "05-audit spent $0.21" needs a
+  // decoder ring, and the stage filename is an implementation detail that
+  // should be free to change without breaking someone's dashboard.
+  AGENT: "firedrill.agent",
   EXPERIMENT_ID: "firedrill.experiment.id",
 } as const;
 
