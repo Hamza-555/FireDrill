@@ -305,14 +305,19 @@ async function persistExperiment(
     .single();
   if (insErr) throw new Error(`plan: insert experiment failed: ${insErr.message}`);
 
-  await logEvent(inserted.id, "planned", {
-    service: exp.service_name,
-    hypothesis: exp.hypothesis,
-    action_type: exp.action_type,
-    params: exp.params,
-    expected_detection: exp.expected_detection,
-    blast_radius: exp.blast_radius,
-  });
+  await logEvent(
+    inserted.id,
+    "planned",
+    {
+      service: exp.service_name,
+      hypothesis: exp.hypothesis,
+      action_type: exp.action_type,
+      params: exp.params,
+      expected_detection: exp.expected_detection,
+      blast_radius: exp.blast_radius,
+    },
+    "planner",
+  );
   return inserted.id;
 }
 

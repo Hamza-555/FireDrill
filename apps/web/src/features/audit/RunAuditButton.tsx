@@ -11,7 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { useOrg } from "@/lib/org";
 import { useCapabilities, EMPTY_CAPS } from "@/lib/capabilities";
 import { Button, Spinner } from "@/ui/primitives";
-import { stageColor, stageLabel } from "@/ui/status";
+import { AgentChip, agentForStage, stageColor, stageLabel } from "@/ui/status";
 import { MultiSelect, type MultiSelectOption } from "./MultiSelect";
 import { useAuditRun } from "./useAuditRun";
 
@@ -276,7 +276,9 @@ function CountPicker({
 
 /**
  * Live stage readout. A run takes minutes, so a spinner alone reads as "hung" —
- * naming the current stage in the stage's own color makes the wait legible.
+ * naming the current stage in the stage's own color makes the wait legible, and
+ * naming the agent that owns it makes the run read as a relay between five
+ * specialists, which is what it actually is.
  */
 function RunProgress({
   stage,
@@ -286,12 +288,14 @@ function RunProgress({
   progress: { index: number; total: number } | null;
 }) {
   const color = stageColor(stage);
+  const agent = agentForStage(stage);
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3">
         <Spinner className="text-accent-hi" />
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {agent && <AgentChip agent={agent} live />}
             <span
               className="text-lg font-semibold tracking-tight"
               style={{ color }}

@@ -102,11 +102,16 @@ export async function runAudit(experimentId: string): Promise<AuditResult> {
     findingIds.push(inserted.id);
   }
 
-  await logEvent(experimentId, "audit", {
-    summary: audit.summary,
-    finding_count: audit.findings.length,
-    kinds: audit.findings.map((f) => f.kind),
-  });
+  await logEvent(
+    experimentId,
+    "audit",
+    {
+      summary: audit.summary,
+      finding_count: audit.findings.length,
+      kinds: audit.findings.map((f) => f.kind),
+    },
+    "auditor",
+  );
 
   return { audit, findingIds, usage };
 }

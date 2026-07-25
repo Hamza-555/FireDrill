@@ -247,18 +247,33 @@ export async function runObserve(
     },
   });
 
-  await logEvent(experimentId, "impact_observed", { impact: facts.impact });
+  await logEvent(
+    experimentId,
+    "impact_observed",
+    { impact: facts.impact },
+    "auditor",
+  );
   if (facts.detection.alert_fired) {
-    await logEvent(experimentId, "alert_fired", {
-      alert_name: facts.detection.alert_name,
-      time_to_detect_s: facts.detection.time_to_detect_s,
-      matched_expected_alert: facts.detection.matched_expected_alert,
-    });
+    await logEvent(
+      experimentId,
+      "alert_fired",
+      {
+        alert_name: facts.detection.alert_name,
+        time_to_detect_s: facts.detection.time_to_detect_s,
+        matched_expected_alert: facts.detection.matched_expected_alert,
+      },
+      "auditor",
+    );
   } else {
-    await logEvent(experimentId, "alert_missed", {
-      expected_alert_name: expectedAlertName,
-      expected_alert_exists: expectedAlertExists,
-    });
+    await logEvent(
+      experimentId,
+      "alert_missed",
+      {
+        expected_alert_name: expectedAlertName,
+        expected_alert_exists: expectedAlertExists,
+      },
+      "auditor",
+    );
   }
 
   return facts;

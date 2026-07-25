@@ -25,6 +25,12 @@ export function db(): SupabaseClient {
 // Append to the live timeline (experiment_events). Every pipeline stage calls
 // this as it works; the web app renders these rows via Supabase Realtime, so
 // an insert here IS the UI update.
+//
+// `actor` should be an AgentIdT from @firedrill/shared ("planner", "chaos",
+// "auditor", "remediation") so the timeline can attribute each line to the
+// agent that produced it — or a user identifier for human actions like
+// approval. It defaults to the generic "agent" for anything the roster does
+// not cover, e.g. the orchestrator's own bookkeeping events.
 export async function logEvent(
   experimentId: string,
   type: ExperimentEventType,

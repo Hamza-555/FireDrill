@@ -8,6 +8,14 @@
  * about it, which is the single most useful thing to know during a demo.
  */
 
+import {
+  AGENTS,
+  agentForEvent,
+  agentForStage,
+  type AgentIdT,
+  type AgentSpec,
+} from "@firedrill/shared";
+
 /** Translucent version of a token, for pill backgrounds and borders. */
 function tint(color: string, pct: number): string {
   return `color-mix(in oklch, ${color} ${pct}%, transparent)`;
@@ -73,6 +81,58 @@ export const STAGE: Record<string, Tone> = {
   report: { label: "Writing report", color: "var(--color-fg)", live: true },
   done: { label: "Done", color: "var(--color-ok)" },
 };
+
+// ── The five agents ───────────────────────────────────────────────────────
+// The roster itself lives in @firedrill/shared (names, roles, which stages
+// each owns, and whether it calls an LLM) — the agent stamps those ids onto
+// event rows, so this file only decides what they look like.
+//
+// Each agent takes the color of the stage it is best known for, which is what
+// makes a run legible as a hand-off between specialists rather than one long
+// spinner: violet appears, ember appears, blue appears, green appears.
+
+export const AGENT_COLOR: Record<AgentIdT, string> = {
+  recon: "var(--color-accent-2)",
+  planner: "var(--color-accent-hi)",
+  chaos: "var(--color-ember)",
+  auditor: "var(--color-info)",
+  remediation: "var(--color-ok)",
+};
+
+export function agentColor(agent: AgentSpec | null | undefined): string {
+  return agent ? AGENT_COLOR[agent.id] : "var(--color-faint)";
+}
+
+/** The agent behind a timeline event row. null = a person, or nobody. */
+export { agentForEvent, agentForStage, AGENTS };
+
+/**
+ * Small attribution chip: "Chaos Agent". Used on timeline rows and in the
+ * run progress readout, so every line of the story has a named author.
+ */
+export function AgentChip({
+  agent,
+  live,
+}: {
+  agent: AgentSpec;
+  live?: boolean;
+}) {
+  const color = AGENT_COLOR[agent.id];
+  return (
+    <span
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[0.65rem] font-medium"
+      style={{ color, borderColor: tint(color, 26), background: tint(color, 10) }}
+      title={agent.role}
+    >
+      <span
+        aria-hidden
+        className={`h-1 w-1 rounded-full ${live ? "fd-breathe" : ""}`}
+        style={{ background: color }}
+      />
+      {agent.name}
+    </span>
+  );
+}
 
 const UNKNOWN: Tone = { label: "—", color: "var(--color-faint)" };
 
@@ -163,4 +223,15 @@ export function stageLabel(stage: string | null | undefined): string {
 export function stageColor(stage: string | null | undefined): string {
   if (!stage) return "var(--color-accent-hi)";
   return STAGE[stage]?.color ?? "var(--color-accent-hi)";
+}
+
+/**
+ * "Chaos Agent · Injecting fault" — who is working, then what they are doing.
+ * Falls back to the bare stage label for `score`/`report`, which are
+ * deterministic post-processing and have no agent to name.
+ */
+export function stageWithAgent(stage: string | null | undefined): string {
+  const label = stageLabel(stage);
+  const agent = agentForStage(stage);
+  return agent ? `${agent.name} · ${label}` : label;
 }

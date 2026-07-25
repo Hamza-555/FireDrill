@@ -19,7 +19,7 @@ import { supabase } from "@/lib/supabase";
 import { MultiSelect } from "@/features/audit/MultiSelect";
 import { useAuditRun } from "@/features/audit/useAuditRun";
 import { Button, Card, Chip, Note, Spinner } from "@/ui/primitives";
-import { stageLabel } from "@/ui/status";
+import { stageLabel, stageWithAgent } from "@/ui/status";
 import { Field, NumberInput, Section, TextArea, TextInput, Toggle } from "./fields";
 import { StepEditor } from "./StepEditor";
 import { PlaybookPreview } from "./PlaybookPreview";
@@ -433,7 +433,7 @@ export function PlaybooksPage() {
       {(error || runError) && <Note tone="error">{error ?? runError}</Note>}
       {running && (
         <Note>
-          <span className="text-accent-hi">{stageLabel(stage)}</span>
+          <span className="text-accent-hi">{stageWithAgent(stage)}</span>
           {progress
             ? ` — experiment ${progress.index} of ${progress.total}.`
             : "."}{" "}

@@ -4,7 +4,8 @@ import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
 import { Card, Kpi, Note, SectionHeading } from "@/ui/primitives";
-import { STAGE } from "@/ui/status";
+import { agentForSpendStage } from "@firedrill/shared";
+import { STAGE, agentColor } from "@/ui/status";
 
 interface SpendRow {
   stage: string;
@@ -89,14 +90,20 @@ export function AiSpendPage() {
 
           <section className="space-y-4">
             <SectionHeading
-              title="Cost by pipeline stage"
-              hint="Which part of the agent's thinking is actually expensive."
+              title="Cost by agent"
+              hint="Which of the five is actually expensive to think with. Recon and Chaos are absent on purpose — neither calls a model."
             />
             <Card className="space-y-4">
               {byStage.map((s) => {
-                const key = normalizeStage(s.stage);
-                const color = STAGE[key]?.color ?? "var(--color-accent-hi)";
-                const label = STAGE[key]?.label ?? s.stage;
+                const agent = agentForSpendStage(s.stage);
+                const color = agent
+                  ? agentColor(agent)
+                  : (STAGE[normalizeStage(s.stage)]?.color ??
+                    "var(--color-accent-hi)");
+                const label =
+                  agent?.name ??
+                  STAGE[normalizeStage(s.stage)]?.label ??
+                  s.stage;
                 return (
                   <div key={s.stage} className="space-y-1.5">
                     <div className="flex items-baseline gap-2 text-sm">

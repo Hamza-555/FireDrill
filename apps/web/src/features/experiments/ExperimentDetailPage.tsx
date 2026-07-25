@@ -4,7 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Page } from "@/app/page";
 import { supabase } from "@/lib/supabase";
 import { Card, Chip, Mono, Note, SectionHeading } from "@/ui/primitives";
-import { StatusPill } from "@/ui/status";
+import { AGENTS, type AgentIdT } from "@firedrill/shared";
+import { AgentChip, StatusPill, agentColor, agentForEvent } from "@/ui/status";
 import { eventMeta, summarizeEvent } from "./timeline";
 import { RemediationsPanel } from "./remediations";
 
@@ -110,7 +111,7 @@ export function ExperimentDetailPage() {
               {events.map((e) => (
                 <TimelineRow key={e.id} event={e} />
               ))}
-              {live && <PendingRow />}
+              {live && <PendingRow lastType={events[events.length - 1]?.type} />}
             </ol>
           </Card>
         )}
@@ -124,20 +125,29 @@ export function ExperimentDetailPage() {
 function TimelineRow({ event }: { event: TimelineEvent }) {
   const meta = eventMeta(event.type);
   const summary = summarizeEvent(event.type, event.body);
+  // Every line of the story has an author. Where that author is one of the five
+  // agents, name it — a run then reads as a hand-off between specialists rather
+  // than as one anonymous process. Where it is a person (approval), show who,
+  // because the human gate is a feature and not an implementation detail.
+  const agent = agentForEvent(event.actor, event.type);
 
   return (
     <li className="fd-rise relative flex gap-4 pb-6 last:pb-0">
       <Node color={meta.color} glyph={meta.glyph} />
 
       <div className="min-w-0 flex-1 pt-0.5">
-        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span className="font-medium" style={{ color: meta.color }}>
             {meta.label}
           </span>
           <span className="text-xs tabular-nums text-faint">
             {new Date(event.created_at).toLocaleTimeString()}
           </span>
-          <span className="text-xs text-faint">· {event.actor}</span>
+          {agent ? (
+            <AgentChip agent={agent} />
+          ) : (
+            <span className="text-xs text-faint">· {event.actor}</span>
+          )}
         </div>
 
         {meta.emphasis ? (
@@ -181,18 +191,46 @@ function Node({ color, glyph }: { color: string; glyph: string }) {
 }
 
 /** Trailing "still working" node, so an in-flight run never looks stalled. */
-function PendingRow() {
+// What happens next, given what happened last. A run takes minutes, and "the
+// agent is still working…" for four of them reads as a hang; naming the agent
+// that has the baton — and what it is doing — makes the wait legible.
+const NEXT_UP: Record<string, { agent: AgentIdT; doing: string } | undefined> = {
+  planned: { agent: "chaos", doing: "injecting the fault" },
+  injected: { agent: "auditor", doing: "watching for impact" },
+  impact_observed: { agent: "auditor", doing: "checking whether an alert fired" },
+  alert_fired: { agent: "auditor", doing: "grading the detection" },
+  alert_missed: { agent: "auditor", doing: "grading the detection" },
+  audit: { agent: "remediation", doing: "working out what would have caught it" },
+  approval: { agent: "remediation", doing: "writing the fix into SigNoz" },
+};
+
+function PendingRow({ lastType }: { lastType?: string }) {
+  const next = lastType ? NEXT_UP[lastType] : undefined;
+  const agent = next ? AGENTS[next.agent] : null;
+  const color = agent ? agentColor(agent) : "var(--color-accent-hi)";
+
   return (
     <li className="relative flex gap-4">
       <span
         aria-hidden
-        className="fd-breathe relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-surface text-[0.7rem] text-accent-hi"
-        style={{ boxShadow: "0 0 12px -2px var(--color-accent)" }}
+        className="fd-breathe relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border bg-surface text-[0.7rem]"
+        style={{
+          color,
+          borderColor: `color-mix(in oklch, ${color} 40%, transparent)`,
+          boxShadow: `0 0 12px -2px ${color}`,
+        }}
       >
         ◆
       </span>
-      <span className="pt-1 text-sm text-faint">
-        The agent is still working…
+      <span className="flex flex-wrap items-center gap-2 pt-0.5 text-sm text-faint">
+        {agent && next ? (
+          <>
+            <AgentChip agent={agent} live />
+            {next.doing}…
+          </>
+        ) : (
+          "Working…"
+        )}
       </span>
     </li>
   );

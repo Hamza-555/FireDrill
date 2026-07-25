@@ -192,12 +192,17 @@ export async function runRemediate(
     if (insErr) throw new Error(`remediate: insert failed: ${insErr.message}`);
     remediationIds.push(inserted.id);
 
-    await logEvent(experimentId, "remediation_proposed", {
-      remediation_id: inserted.id,
-      action_type: r.action_type,
-      summary: summarizePayload(r.payload),
-      rationale: r.rationale,
-    });
+    await logEvent(
+      experimentId,
+      "remediation_proposed",
+      {
+        remediation_id: inserted.id,
+        action_type: r.action_type,
+        summary: summarizePayload(r.payload),
+        rationale: r.rationale,
+      },
+      "remediation",
+    );
   }
 
   return { remediations, remediationIds, usage };
@@ -314,11 +319,16 @@ export async function applyRemediation(
       .eq("id", remediationId);
 
     if (experimentId) {
-      await logEvent(experimentId, "remediation_applied", {
-        remediation_id: remediationId,
-        action_type: rem.action_type,
-        result,
-      });
+      await logEvent(
+        experimentId,
+        "remediation_applied",
+        {
+          remediation_id: remediationId,
+          action_type: rem.action_type,
+          result,
+        },
+        "remediation",
+      );
     }
     return { ok: true, result };
   } catch (err) {
@@ -329,11 +339,16 @@ export async function applyRemediation(
       .update({ approval_state: "failed", result })
       .eq("id", remediationId);
     if (experimentId) {
-      await logEvent(experimentId, "remediation_applied", {
-        remediation_id: remediationId,
-        ok: false,
-        error: message,
-      });
+      await logEvent(
+        experimentId,
+        "remediation_applied",
+        {
+          remediation_id: remediationId,
+          ok: false,
+          error: message,
+        },
+        "remediation",
+      );
     }
     return { ok: false, result };
   }

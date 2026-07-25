@@ -94,17 +94,27 @@ export async function runExecute(
       .from("experiments")
       .update({ status: "failed", ended_at: new Date().toISOString() })
       .eq("id", experimentId);
-    await logEvent(experimentId, "injected", { ok: false, error: message });
+    await logEvent(
+      experimentId,
+      "injected",
+      { ok: false, error: message },
+      "chaos",
+    );
     throw new Error(`execute: ${message}`);
   }
 
   const response = RunnerResponse.parse(body);
-  await logEvent(experimentId, "injected", {
-    action_type: response.action_type,
-    target_container: response.target_container,
-    started_at: response.started_at,
-    detail: response.detail,
-  });
+  await logEvent(
+    experimentId,
+    "injected",
+    {
+      action_type: response.action_type,
+      target_container: response.target_container,
+      started_at: response.started_at,
+      detail: response.detail,
+    },
+    "chaos",
+  );
 
   return response;
 }

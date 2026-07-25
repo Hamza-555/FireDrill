@@ -4,6 +4,7 @@ import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
 import { RunAuditButton } from "@/features/audit/RunAuditButton";
+import { AgentRoster } from "@/features/agents/AgentRoster";
 import { Card, Kpi, Mono, Note, SectionHeading } from "@/ui/primitives";
 import { StatusPill } from "@/ui/status";
 
@@ -123,6 +124,8 @@ export function OverviewPage() {
             <Kpi to="/reports" label="Reports" value={data.reports} />
           </div>
 
+          <AgentRoster />
+
           <div className="grid gap-6 lg:grid-cols-[1.9fr_1fr]">
             <section className="space-y-3">
               <SectionHeading
@@ -182,7 +185,7 @@ export function OverviewPage() {
                   to="/ai-spend"
                   className="mt-3 inline-block text-xs text-accent-hi transition hover:underline"
                 >
-                  Break down by stage →
+                  Break down by agent →
                 </Link>
               </Card>
             </section>
