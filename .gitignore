@@ -18,3 +18,4 @@ project.md
 
 # TypeScript incremental build cache.
 *.tsbuildinfo
+*.firedrill-restore.json
