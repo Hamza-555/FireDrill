@@ -232,7 +232,7 @@ export function Note({
   icon,
 }: {
   children: ReactNode;
-  tone?: "muted" | "error" | "ok";
+  tone?: "muted" | "error" | "ok" | "warn";
   icon?: ReactNode;
 }) {
   const cls = {
@@ -240,6 +240,9 @@ export function Note({
       "border-dashed border-border-strong bg-surface/40 text-muted",
     error: "border-danger/30 bg-danger/8 text-danger",
     ok: "border-ok/30 bg-ok/8 text-ok",
+    // Not an error: something is out of date or degraded, and the page is
+    // saying so rather than quietly presenting a stale view as current.
+    warn: "border-warn/30 bg-warn/8 text-warn",
   }[tone];
 
   return (

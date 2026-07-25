@@ -1,18 +1,11 @@
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import {
-  EXPERIMENT_LIBRARY,
-  capabilityMap,
-  selectionPlaybook,
-  type ActionType,
-} from "@firedrill/shared";
-import { supabase } from "@/lib/supabase";
+import { useState } from "react";
+import { selectionPlaybook, type ActionType } from "@firedrill/shared";
 import { useAuth } from "@/lib/auth";
 import { useOrg } from "@/lib/org";
-import { useCapabilities, EMPTY_CAPS } from "@/lib/capabilities";
 import { Button, Spinner } from "@/ui/primitives";
 import { AgentChip, agentForStage, stageColor, stageLabel } from "@/ui/status";
-import { MultiSelect, type MultiSelectOption } from "./MultiSelect";
+import { MultiSelect } from "./MultiSelect";
+import { useChaosSelection } from "./useChaosSelection";
 import { useAuditRun } from "./useAuditRun";
 
 /**
@@ -55,66 +48,10 @@ export function RunAuditButton() {
   const canRun = currentOrg?.role === "admin" || currentOrg?.role === "operator";
 
   // Live capability, snapshotted by the agent — so the choices here are exactly
-  // what the runner will accept, not a guess from the service list.
-  const { data: capState } = useCapabilities(currentOrg?.id);
-  const caps = capState?.caps ?? EMPTY_CAPS;
-
-  // The Experiment Library intersected with what's actually breakable right
-  // now. Harness containers (flagd, load-generator…) never appear: the runner
-  // excludes them at the source.
-  const capabilities = useMemo(() => capabilityMap(caps), [caps]);
-  const discovered = caps.containers;
-
-  const serviceOptions: MultiSelectOption[] = useMemo(() => {
-    // A service is attackable if ANY catalogued fault can run against it.
-    const attackable = new Set(Object.values(capabilities).flat());
-    return discovered.map((name: string) => ({
-      value: name,
-      label: name,
-      disabled: !attackable.has(name),
-      disabledReason: "No chaos action supports this service (infra or unsupported).",
-    }));
-  }, [discovered, capabilities]);
-
-  // Fault types, narrowed by the current service selection: picking a service
-  // with no error-injection flag should grey out "errors" rather than let you
-  // choose it and quietly get nothing.
-  const actionOptions: MultiSelectOption[] = useMemo(() => {
-    const scope = services.length ? services : discovered;
-    return EXPERIMENT_LIBRARY.map((t) => {
-      const targets = (capabilities[t.action_type] ?? []).filter((s: string) =>
-        scope.includes(s),
-      );
-      return {
-        value: t.action_type,
-        label: t.title,
-        hint: targets.length
-          ? `${t.action_type} — ${targets.length} target${targets.length === 1 ? "" : "s"}`
-          : undefined,
-        disabled: targets.length === 0,
-        disabledReason: `No selected service supports ${t.action_type}.`,
-      };
-    });
-  }, [capabilities, services, discovered]);
-
-  // Guard the launch button against a selection that can't produce anything.
-  const runnablePairs = useMemo(() => {
-    const svcScope = services.length ? services : discovered;
-    const actScope = actions.length
-      ? (actions as ActionType[])
-      : EXPERIMENT_LIBRARY.map((t) => t.action_type);
-    return actScope.reduce(
-      (n, a) => n + (capabilities[a] ?? []).filter((s: string) => svcScope.includes(s)).length,
-      0,
-    );
-  }, [services, actions, discovered, capabilities]);
-
-  // How many services are actually in the blast radius, for the hero line.
-  const servicesInScope = useMemo(() => {
-    const attackable = new Set(Object.values(capabilities).flat());
-    const scope = services.length ? services : discovered;
-    return scope.filter((s: string) => attackable.has(s)).length;
-  }, [services, discovered, capabilities]);
+  // what the runner will accept, not a guess from the service list. Shared with
+  // the schedule editor so both offer the identical set.
+  const { serviceOptions, actionOptions, runnablePairs, servicesInScope } =
+    useChaosSelection(currentOrg?.id, services, actions);
 
   const planned = Math.min(maxExperiments, runnablePairs);
 

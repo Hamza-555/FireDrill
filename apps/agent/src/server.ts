@@ -11,6 +11,8 @@ import { initOtel } from "@firedrill/otel";
 import { db, logEvent } from "./lib/db";
 import { applyRemediation } from "./pipeline/06-remediate";
 import { orchestrateAudit } from "./pipeline/orchestrate";
+import { refreshAllOrgs } from "./lib/monitoring";
+import { tickSchedules } from "./lib/scheduler";
 
 // ── Single instance ───────────────────────────────────────────────
 //
@@ -258,6 +260,32 @@ void reconcileAbandoned().then(() => {
   void reconcileApproved();
   void reconcileRequested();
 });
+
+// ── Monitoring mirror ─────────────────────────────────────────────
+//
+// The web cannot ask SigNoz or n8n anything — both need privileged keys — so
+// the agent polls them and mirrors the answer into monitoring_state, which the
+// web subscribes to over Realtime. A timer rather than a refresh button: it
+// keeps the page within a minute of reality with no new endpoint, no new RLS
+// write policy, and nothing for an operator to remember to click.
+const MONITORING_REFRESH_MS = 60_000;
+void refreshAllOrgs();
+setInterval(() => void refreshAllOrgs(), MONITORING_REFRESH_MS).unref();
+
+// ── Recurring drills ──────────────────────────────────────────────
+//
+// Firing a schedule INSERTs an audit_runs row, which the Realtime handler
+// above already knows how to run — so a scheduled drill and a hand-clicked one
+// are the same code path from that point on.
+//
+// The single-instance lock is what makes a plain interval safe here: only one
+// agent can hold the port, so only one process is ticking. The compare-and-set
+// claim inside tickSchedules covers the rest (an overlapping tick, or a second
+// agent started deliberately on another port).
+const SCHEDULE_TICK_MS = 30_000;
+setInterval(() => {
+  void tickSchedules().catch((err) => console.error("scheduler tick failed:", err));
+}, SCHEDULE_TICK_MS).unref();
 
 // Exit promptly and unconditionally on Ctrl+C.
 //

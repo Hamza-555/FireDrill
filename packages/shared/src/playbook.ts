@@ -443,12 +443,19 @@ export function selectionPlaybook(input: {
   services: string[];
   actions: ActionType[];
   maxExperiments?: number;
+  // A scheduled drill carries its schedule's name, so the run it produces is
+  // traceable to the schedule that caused it rather than looking like someone
+  // clicked the button at 2am.
+  name?: string;
+  description?: string;
+  tags?: string[];
 }): Playbook {
   return Playbook.parse({
     metadata: {
-      name: "one-click-audit",
-      description: "Ad-hoc audit launched from the FireDrill UI.",
-      tags: ["ad-hoc"],
+      name: input.name ?? "one-click-audit",
+      description:
+        input.description ?? "Ad-hoc audit launched from the FireDrill UI.",
+      tags: input.tags ?? ["ad-hoc"],
     },
     spec: {
       targets: { services: input.services.length ? input.services : "*" },

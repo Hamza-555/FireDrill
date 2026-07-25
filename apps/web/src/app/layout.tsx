@@ -23,8 +23,10 @@ const NAV_GROUPS = [
     label: "Configure",
     items: [
       { to: "/playbooks", label: "Playbooks", icon: "◫" },
+      { to: "/schedules", label: "Schedules", icon: "◷" },
       { to: "/library", label: "Library", icon: "◇" },
       { to: "/services", label: "Services", icon: "⬡" },
+      { to: "/monitoring", label: "Monitoring", icon: "◎" },
     ],
   },
   {

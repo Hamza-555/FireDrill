@@ -7,6 +7,7 @@ export * from "./capabilities";
 export * from "./library";
 export * from "./playbook";
 export * from "./finding";
+export * from "./monitoring";
 export * from "./remediation";
 export * from "./scorecard";
 export * from "./telemetry";
