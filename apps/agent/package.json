@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.65.0",
+    "@firedrill/n8n": "workspace:*",
     "@firedrill/otel": "workspace:*",
     "@firedrill/shared": "workspace:*",
     "@firedrill/signoz": "workspace:*",

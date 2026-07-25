@@ -27,6 +27,12 @@ import {
   type ActionType,
   type ObservationFacts as ObservationFactsT,
 } from "@firedrill/shared";
+import {
+  DEFAULT_WATCHDOG,
+  n8nConfigured,
+  watchdogFirings,
+  watchdogStatus,
+} from "@firedrill/n8n";
 import { db, logEvent } from "../lib/db";
 
 interface ExperimentRow {
@@ -224,6 +230,36 @@ export async function runObserve(
   }
   noteAlerts(await listActiveAlerts().catch(() => []));
 
+  // Detection can also arrive from OUTSIDE SigNoz.
+  //
+  // On a pipeline fault it has to: when ingestion stops, every SigNoz rule is
+  // blind by construction (the query returns no series, so a threshold rule
+  // has nothing to compare). The only thing that can notice is a watchdog
+  // running outside the telemetry pipeline — which FireDrill proposes and,
+  // once approved, creates in n8n. A failed watchdog execution IS the alert,
+  // so read those back and let one count as detection.
+  //
+  // Only for pipeline faults. On an ordinary experiment a watchdog failure
+  // would be unrelated noise claiming the detection, the same way a flapping
+  // neighbour alert used to.
+  if (pipelineFault && n8nConfigured()) {
+    const fired = await firstWatchdogFiring(startedMs).catch((err) => {
+      console.warn(`observe: could not read watchdog executions: ${err}`);
+      return null;
+    });
+    // An in-SigNoz alert, if one somehow fired, still outranks this: it is the
+    // more specific claim. The watchdog is the fallback that makes the
+    // undetectable detectable.
+    if (fired && firstAlert === null) {
+      firstAlert = {
+        name: fired.name,
+        state: "firing",
+        activeAtMs: fired.startedAt,
+        labels: { source: "n8n-watchdog", detected_outside_signoz: "true" },
+      };
+    }
+  }
+
   // Impact during the fault.
   const during = await queryTraceStats({ startMs: startedMs, endMs: duringEndMs });
   const errorLogCount = await queryErrorLogCount(
@@ -341,6 +377,21 @@ function pick(stats: Array<{ service: string }>, name: string) {
         p99LatencyMs: number;
       }
     | undefined;
+}
+
+// The earliest watchdog failure at or after the injection, if any.
+//
+// Executions that predate the fault are ignored for the same reason
+// pre-existing firing alerts are: a watchdog that was already unhappy tells us
+// nothing about the fault we just injected.
+async function firstWatchdogFiring(
+  sinceMs: number,
+): Promise<{ name: string; startedAt: number } | null> {
+  const wd = await watchdogStatus();
+  if (!wd || !wd.active) return null; // absent, or switched off — not detection
+  const firings = await watchdogFirings(wd.id, sinceMs);
+  if (!firings.length) return null;
+  return { name: DEFAULT_WATCHDOG.name, startedAt: firings[0].startedAt };
 }
 
 // Total spans across every reporting service in the window.

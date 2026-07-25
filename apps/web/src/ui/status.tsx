@@ -59,6 +59,14 @@ const APPROVAL: Record<string, Tone> = {
   rejected: { label: "Rejected", color: "var(--color-faint)" },
 };
 
+// A create_watchdog IS applied, but into n8n. "Live in SigNoz" would be a
+// claim anyone can disprove by opening SigNoz — and the entire reason this
+// remediation exists is that SigNoz cannot host it.
+export const OUT_OF_BAND_APPROVAL: Record<string, Tone> = {
+  approved: { label: "Creating in n8n", color: "var(--color-accent-hi)", live: true },
+  applied: { label: "Live in n8n", color: "var(--color-ok)" },
+};
+
 // Advisory fixes (config_suggestion) have no write path — approving one accepts
 // a recommendation for the team to implement in their own code.
 const ADVISORY_APPROVAL: Record<string, Tone> = {
@@ -198,15 +206,20 @@ export function ApprovalPill({
   state,
   size,
   advisory,
+  outOfBand,
 }: {
   state: string;
   size?: "sm" | "md";
   advisory?: boolean;
+  /** Applied somewhere other than SigNoz (create_watchdog -> n8n). */
+  outOfBand?: boolean;
 }) {
   const tone =
     advisory && ADVISORY_APPROVAL[state]
       ? ADVISORY_APPROVAL[state]
-      : (APPROVAL[state] ?? UNKNOWN);
+      : outOfBand && OUT_OF_BAND_APPROVAL[state]
+        ? OUT_OF_BAND_APPROVAL[state]
+        : (APPROVAL[state] ?? UNKNOWN);
   return <Pill tone={tone} raw={state} size={size} />;
 }
 

@@ -99,7 +99,7 @@ export function RemediationsPanel({ experimentId }: { experimentId: string }) {
         title="Proposed fixes"
         hint={
           awaiting
-            ? "Approve and the agent writes it straight into SigNoz."
+            ? "Approve and the agent writes it — into SigNoz, or into n8n when the gap is one SigNoz cannot cover."
             : "Everything proposed for this experiment has been decided."
         }
         count={rems.length}
@@ -144,6 +144,10 @@ function RemediationCard({
   // A config_suggestion is a recommendation for the team's own code — there is
   // no SigNoz write behind it, so it must not borrow the language of one.
   const advisory = rem.action_type === "config_suggestion";
+  // A watchdog IS a real write, but into n8n, not SigNoz. Saying "Live in
+  // SigNoz" would be a claim you can disprove by opening SigNoz — and the
+  // whole point of this fix is that SigNoz structurally cannot host it.
+  const outOfBand = rem.action_type === "create_watchdog";
 
   return (
     // A fix awaiting a decision is the only thing on this page that needs the
@@ -157,6 +161,7 @@ function RemediationCard({
               state={rem.approval_state}
               size="sm"
               advisory={advisory}
+              outOfBand={outOfBand}
             />
           </div>
           <p className="mt-2 text-sm leading-relaxed text-fg">
@@ -193,7 +198,9 @@ function RemediationCard({
           <Spinner />
           {advisory
             ? "Approved — recording the decision…"
-            : "Approved — the agent is writing this into SigNoz…"}
+            : outOfBand
+              ? "Approved — the agent is creating the watchdog in n8n…"
+              : "Approved — the agent is writing this into SigNoz…"}
         </div>
       )}
     </Card>
@@ -203,6 +210,27 @@ function RemediationCard({
 function ResultLine({ rem }: { rem: RemediationRow }) {
   if (rem.approval_state === "applied" && rem.result) {
     const res = rem.result as Record<string, any>;
+    if (rem.action_type === "create_watchdog") {
+      return (
+        <p className="mt-2 text-xs text-ok">
+          {res.active === false ? "Created (inactive) in n8n" : "Live in n8n"} —
+          watching SigNoz from outside the telemetry pipeline
+          {res.url ? (
+            <>
+              {" — "}
+              <a
+                href={String(res.url)}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="underline underline-offset-2"
+              >
+                open workflow ↗
+              </a>
+            </>
+          ) : null}
+        </p>
+      );
+    }
     if (res.url) {
       return (
         <p className="mt-2 text-xs text-ok">
@@ -258,6 +286,8 @@ function summarizePayload(
     }
     case "config_suggestion":
       return p.title ?? "Configuration suggestion";
+    case "create_watchdog":
+      return `Watchdog "${p.watchdog_name}" in n8n — check every ${p.every_minutes}m that at least ${p.min_spans} span(s) arrived in the last ${p.lookback_minutes}m`;
     default:
       return actionType;
   }

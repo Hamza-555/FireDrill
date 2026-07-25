@@ -64,12 +64,15 @@ spec:
 
   remediation:
     propose: true
-    # config_suggestion only, and deliberately so. There is no alert or
-    # dashboard that can close this gap — see the note on `expect` above — so
-    # permitting create_alert here would let the drill ship a rule that looks
-    # like coverage and never fires. The fix is advice: run a dead-man's
-    # switch outside the telemetry pipeline.
-    allow: [config_suggestion]
+    # No create_alert here, deliberately. There is no SigNoz rule that can
+    # close this gap — see the note on `expect` above — so permitting one would
+    # let the drill ship something that looks like coverage and never fires.
+    #
+    # create_watchdog is the fix that works: an n8n workflow polling SigNoz
+    # from outside the telemetry pipeline, so it survives the pipeline dying.
+    # Same human approval gate, different write target. config_suggestion
+    # stays permitted as the fallback when n8n is not configured.
+    allow: [create_watchdog, config_suggestion]
     require_approval: true
 
   guardrails:

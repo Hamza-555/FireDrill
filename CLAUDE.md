@@ -44,13 +44,16 @@ packages/otel      sdk.ts (per-service bootstrap), genai.ts (withLLMSpan wrapper
 packages/signoz    ALL SigNoz access: mcp-client, query-builder, topology,
                    alerts (read+write), dashboards (write), self-dashboard
                    (the board the agent builds about its own GenAI spans)
+packages/n8n       ALL n8n access. The SECOND write target: a dead-man's switch
+                   that watches SigNoz from outside it, because no SigNoz rule
+                   can detect SigNoz's own ingestion stopping
 apps/web           SaaS frontend (features/ = one folder per module)
 apps/agent         red-team pipeline 01-recon → 06-remediate, report.ts, cost.ts
 apps/runner        chaos executor. 7 whitelisted actions in two families:
                    app-level via flagd (latency, errors) and container-level via
                    Docker (kill-restart, cpu-stress, pause, memory-pressure,
                    network-partition). Serves GET /capabilities.
-supabase/          migrations 0001–0012 + seed
+supabase/          migrations 0001–0013 + seed
 scripts/           pnpm db:migrate (ledger + --baseline), pnpm db:seed
 playbooks/         committed YAML drills, incl. telemetry-blackout (flagship)
 ```
@@ -61,7 +64,7 @@ and GenAI spans, the web renders them. Two of them call no LLM, deliberately —
 recon derives a graph from traces and chaos executes a whitelisted action, and
 neither is a judgment call. Do not "upgrade" them to reasoning agents.
 
-## Data model (migrations 0001–0012)
+## Data model (migrations 0001–0013)
 
 - `orgs`, `org_members(role: admin|operator|viewer)` — RLS on org_id on EVERY table.
 - `services(org_id, name, signoz_service_name, resilience_score, observability_score)`

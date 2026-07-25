@@ -19,9 +19,12 @@ import { containerFor } from "@firedrill/shared";
 export const PROJECT_LABEL = "com.docker.compose.project";
 export const SERVICE_LABEL = "com.docker.compose.service";
 
-// SigNoz's own stack is never a target: it is the observer, and attacking it
-// takes down the thing doing the measuring.
-const OBSERVER = /signoz/i;
+// Never a target: these are the observing/automation plane, not the system
+// under test. SigNoz is the observer — attacking it takes down the thing doing
+// the measuring. n8n runs the out-of-band watchdog, so breaking it would
+// disable the one detector that survives a telemetry blackout. FireDrill's own
+// services are, obviously, not to be attacked by FireDrill.
+const OBSERVER = /signoz|n8n|firedrill/i;
 
 const CONFIGURED_PROJECT = process.env.RUNNER_COMPOSE_PROJECT;
 

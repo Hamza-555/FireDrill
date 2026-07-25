@@ -17,12 +17,14 @@ import {
   RemediationPayload,
   CreateAlertPayload,
   CreateDashboardPayload,
+  CreateWatchdogPayload,
   templateForTarget,
   type ActionType,
   type RemediateOutput as RemediateOutputT,
 } from "@firedrill/shared";
 import type { RemediationAction as RemediationActionT } from "@firedrill/shared";
 import { createAlertRule, createDashboard, listAlertRules } from "@firedrill/signoz";
+import { createWatchdog } from "@firedrill/n8n";
 import type { LLMUsage } from "@firedrill/otel";
 import { db, logEvent, persistSpend } from "../lib/db";
 import { structuredLLM } from "../lib/anthropic";
@@ -309,6 +311,26 @@ export async function applyRemediation(
         };
         break;
       }
+      case "create_watchdog": {
+        // The one fix that does not go into SigNoz. Same approval gate,
+        // different system — see packages/n8n for why it has to be.
+        const p = payload as CreateWatchdogPayload;
+        const created = await createWatchdog({
+          name: p.watchdog_name,
+          description: p.description,
+          lookbackMinutes: p.lookback_minutes,
+          minSpans: p.min_spans,
+          everyMinutes: p.every_minutes,
+        });
+        result = {
+          n8n_workflow_id: created.id,
+          watchdog_name: created.name,
+          url: created.url,
+          active: created.active,
+          ...(created.alreadyExisted ? { already_existed: true } : {}),
+        };
+        break;
+      }
       case "config_suggestion":
         // Advisory only — nothing to execute in SigNoz.
         result = { applied: "advisory", note: payload.title };
@@ -511,7 +533,7 @@ ${
       ? `
 THIS FINDING IS A TELEMETRY BLACKOUT, AND IT CANNOT BE FIXED WITH A SIGNOZ
 ALERT. Do NOT propose create_alert or create_dashboard. Propose exactly one
-config_suggestion.
+create_watchdog.
 
 The reason is measured, not theoretical. When the collector dies the query
 behind any rule returns no rows at all — not a low number, NO SERIES — and a
@@ -525,11 +547,21 @@ monitoring system failing.
 
 Proposing an alert here would create a rule that looks like coverage, reads as
 green, and can never fire — precisely the broken coverage FireDrill exists to
-find. The honest fix is OUT OF BAND: a dead-man's switch. Something outside the
-telemetry pipeline (external uptime monitor, cron job, or a heartbeat the
-platform team already runs) checks that fresh spans are arriving and alerts
-when they stop. Write the config_suggestion to say that, and say plainly why an
-in-SigNoz rule cannot substitute.
+find. The fix has to run OUTSIDE the telemetry pipeline, and create_watchdog is
+that: an n8n workflow, on its own schedule, asking SigNoz whether any spans
+have arrived and failing loudly when none have.
+
+Sizing matters and the arithmetic is unforgiving: detection latency is
+lookback_minutes + every_minutes, and the lookback dominates, because a window
+still containing pre-outage spans reports healthy. A 2-minute lookback
+therefore CANNOT catch a 2-minute blackout. Use lookback_minutes: 1,
+every_minutes: 1, min_spans: 1 unless the facts give you a reason not to —
+normal traffic puts thousands of spans in a 60s window, so a floor of 1 has
+enormous headroom before ingest lag could cause a false positive.
+
+Explain in the rationale why an in-SigNoz rule cannot substitute — the operator
+is approving a fix in a second system and deserves to know why it is not just
+another alert.
 `
       : ""
   }

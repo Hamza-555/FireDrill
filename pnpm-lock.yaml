@@ -35,6 +35,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^0.65.0
         version: 0.65.0(zod@3.25.76)
+      '@firedrill/n8n':
+        specifier: workspace:*
+        version: link:../../packages/n8n
       '@firedrill/otel':
         specifier: workspace:*
         version: link:../../packages/otel
@@ -131,6 +134,12 @@ importers:
       vite:
         specifier: ^5.4.0
         version: 5.4.21(@types/node@22.20.1)(lightningcss@1.32.0)
+
+  packages/n8n:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
 
   packages/otel:
     dependencies:

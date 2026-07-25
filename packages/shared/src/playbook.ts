@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { ActionType, ExpectedDetection } from "./experiment";
 import { TelemetrySignal, templateFor, resolveTargets } from "./library";
+import { RemediationActionType } from "./remediation";
+import type { RemediationActionType as RemediationActionTypeT } from "./remediation";
 import type { Capabilities } from "./capabilities";
 
 // ── Playbooks ─────────────────────────────────────────────────────────
@@ -121,12 +123,13 @@ export const PlaybookExecution = z.object({
 export type PlaybookExecution = z.infer<typeof PlaybookExecution>;
 
 // ── Remediation policy ────────────────────────────────────────────────
-export const RemediationAction = z.enum([
-  "create_alert",
-  "create_dashboard",
-  "config_suggestion",
-]);
-export type RemediationAction = z.infer<typeof RemediationAction>;
+//
+// Re-exported from ./remediation rather than restated. It WAS a second copy of
+// the same list, and a duplicated enum in this repo has drifted every single
+// time — the runner's wire contract silently rejected chaos actions the
+// planner was allowed to choose, for exactly this reason. One list, one place.
+export const RemediationAction = RemediationActionType;
+export type RemediationAction = RemediationActionTypeT;
 
 export const PlaybookRemediation = z.object({
   // Run 06-remediate to propose fixes for whatever the audit finds.
