@@ -45,11 +45,14 @@ packages/signoz    ALL SigNoz access: mcp-client, query-builder, topology,
                    alerts (read+write), dashboards (write)
 apps/web           SaaS frontend (features/ = one folder per module)
 apps/agent         red-team pipeline 01-recon → 06-remediate, report.ts, cost.ts
-apps/runner        chaos executor (whitelist: latency, errors, kill-restart, cpu-stress)
-supabase/          migrations 0001–0006 + seed
+apps/runner        chaos executor. 7 whitelisted actions in two families:
+                   app-level via flagd (latency, errors) and container-level via
+                   Docker (kill-restart, cpu-stress, pause, memory-pressure,
+                   network-partition). Serves GET /capabilities.
+supabase/          migrations 0001–0011 + seed
 ```
 
-## Data model (migrations 0001–0006)
+## Data model (migrations 0001–0011)
 
 - `orgs`, `org_members(role: admin|operator|viewer)` — RLS on org_id on EVERY table.
 - `services(org_id, name, signoz_service_name, resilience_score, observability_score)`
@@ -97,8 +100,17 @@ validated by zod schemas from `packages/shared`.
   composes these three. Do NOT build a general query abstraction. If a stage
   "needs" a fourth query shape, flag it and ask — default answer is no.
 - **Chaos safety.** Runner executes only whitelisted actions, only against
-  demo-app containers (container-name allowlist), only with valid shared secret.
-  Remediation writes to SigNoz happen only after human approval.
+  demo-app containers (compose-project label check), only with valid shared
+  secret. It additionally refuses the harness itself (flagd, load-generator,
+  telemetry-docs) — breaking those breaks fault injection or the traffic we
+  measure. Remediation writes to SigNoz happen only after human approval.
+- **Capability is derived, never declared.** No hardcoded list of which services
+  support which fault. The runner computes it live from Docker + the demo's flag
+  file (`GET /capabilities`); the library declares only a `TargetRule`
+  (any_container / flagged / named) and resolves against that. Every such list
+  we ever hardcoded drifted from reality and produced experiments that planned
+  cleanly and then failed at injection. If you catch yourself typing a service
+  name into an array, stop.
 - **RLS everywhere.** Every table has org_id + policy. Agent uses service-role
   key; web never does.
 - **casting.yaml stays real.** Any SigNoz install change goes through Foundry

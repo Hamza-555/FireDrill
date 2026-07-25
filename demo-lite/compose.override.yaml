@@ -22,3 +22,53 @@ services:
     # host-gateway mapping makes it work on plain Linux docker too.
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+  # ── Memory headroom for the starved services ──────────────────────
+  #
+  # compose.yaml caps several services at 20M. That is the upstream demo's
+  # default, sized for a machine running ONLY the demo — we run it alongside
+  # self-hosted SigNoz and ClickHouse.
+  #
+  # Under that cap the Go services sit at ~71% of their limit and GC
+  # continuously. Measured on an idle system with no fault injected:
+  # product-catalog burned 210% CPU and checkout 236% to serve ~4.5 req/s,
+  # and p99 sat at 4426ms against a 400ms alert threshold — so
+  # product-catalog-p99-latency-high fired permanently, on nothing.
+  #
+  # That breaks FireDrill specifically: a 4-second baseline drowns every
+  # latency experiment in noise, and an alert that is always firing cannot
+  # demonstrate detection. It also pushed the host hard enough to take Docker
+  # Desktop down twice.
+  #
+  # These are raised, not removed — the limits still bound blast radius, and
+  # memory-pressure experiments still have a real ceiling to squeeze against.
+  checkout:
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+  product-catalog:
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+  currency:
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+  shipping:
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+  quote:
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+  valkey-cart:
+    deploy:
+      resources:
+        limits:
+          memory: 64M
