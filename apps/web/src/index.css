@@ -53,6 +53,24 @@ body,
   height: 100%;
 }
 
+/* Tailwind v4 dropped the Preflight rule that gave buttons `cursor: pointer`,
+   on the reasoning that native buttons don't have it. The result here was that
+   almost nothing in the app felt clickable — Run audit, Approve, every
+   dropdown. Restoring it once, globally, rather than sprinkling
+   `cursor-pointer` across every component, where the next new button would
+   forget it again.
+
+   Disabled controls are excluded so they keep the not-allowed cursor that
+   signals why nothing happened. */
+@layer base {
+  button:not(:disabled),
+  select:not(:disabled),
+  summary,
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
 body {
   background-color: var(--color-bg);
   color: var(--color-fg);

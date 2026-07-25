@@ -1,4 +1,3 @@
-import { useId } from "react";
 import { Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { useAuth } from "@/lib/auth";
 import { useOrg } from "@/lib/org";
@@ -39,37 +38,23 @@ const NAV_GROUPS = [
 ] as const;
 
 /**
- * The flame mark. Vector, so it stays crisp on a projector.
+ * The brand mark on its own — the hexagon flame. For tight spots where the
+ * wordmark would not be legible.
  *
- * The gradient id comes from useId: two Logos on one page (header + a card,
- * say) would otherwise both define `#fd-mark`, and every instance would resolve
- * to whichever one the document happened to paint first.
+ * These replaced a hand-drawn inline SVG placeholder. The real asset is a
+ * transparent PNG keyed off its original near-black backing (ImageMagick,
+ * `-fuzz 25% -transparent`), which preserves the flame's gradient and glow —
+ * a luminance-based alpha mask was tried first and dimmed the colours, because
+ * alpha compositing multiplies additive glow art down rather than adding it.
  */
-export function Logo({ size = 22 }: { size?: number }) {
-  const gradientId = `fd-mark-${useId()}`;
+export function Mark({ className = "h-5 w-auto" }: { className?: string }) {
+  return <img src="/mark.png" alt="" aria-hidden className={`shrink-0 ${className}`} />;
+}
+
+/** Full lockup: mark + "FireDrill AI". */
+export function Wordmark({ className = "h-7 w-auto" }: { className?: string }) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden
-      className="shrink-0"
-    >
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="var(--color-accent-hi)" />
-          <stop offset="55%" stopColor="var(--color-accent)" />
-          <stop offset="100%" stopColor="var(--color-accent-2)" />
-        </linearGradient>
-      </defs>
-      {/* A flame that is also a downward "drill" — the two ideas in the name. */}
-      <path
-        d="M12 2.5c2.6 3.4 6 5.6 6 9.7a6 6 0 0 1-12 0c0-1.6.5-2.8 1.3-4 .3 1.2.9 2 1.8 2.5.2-3 1.3-5.6 2.9-8.2Z"
-        fill={`url(#${gradientId})`}
-      />
-      <circle cx="12" cy="14.6" r="2.5" fill="var(--color-bg)" opacity="0.55" />
-    </svg>
+    <img src="/logo.png" alt="FireDrill AI" className={`shrink-0 ${className}`} />
   );
 }
 
@@ -134,13 +119,7 @@ export function AppLayout() {
           to="/"
           className="flex items-center gap-2.5 px-5 py-5 text-[0.95rem] font-semibold tracking-tight"
         >
-          <Logo />
-          <span>
-            <span className="bg-gradient-to-r from-accent-hi to-accent-2 bg-clip-text text-transparent">
-              Fire
-            </span>
-            Drill
-          </span>
+          <Wordmark className="h-8 w-auto" />
         </Link>
 
         <nav className="flex-1 space-y-6 overflow-y-auto px-3 pb-4">

@@ -1,7 +1,7 @@
 import { useParams } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
-import { Logo } from "@/app/layout";
+import { Mark } from "@/app/layout";
 import { Markdown } from "./markdown";
 
 /**
@@ -43,7 +43,7 @@ export function PublicReportPage() {
     <div className="min-h-full">
       <header className="sticky top-0 z-10 border-b border-border bg-bg/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-3xl items-center gap-2.5 px-6 py-3.5">
-          <Logo size={20} />
+          <Mark className="h-5 w-auto" />
           <span className="font-semibold tracking-tight">
             <span className="bg-gradient-to-r from-accent-hi to-accent-2 bg-clip-text text-transparent">
               Fire

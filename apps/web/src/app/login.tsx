@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
-import { Logo } from "./layout";
+import { Wordmark } from "./layout";
 import { Button, Spinner } from "@/ui/primitives";
 
 export function LoginPage() {
@@ -22,16 +22,8 @@ export function LoginPage() {
     <div className="grid h-full place-items-center p-6">
       <div className="w-full max-w-sm">
         <div className="mb-7 text-center">
-          <div className="mb-4 flex justify-center">
-            <div className="rounded-2xl border border-accent/25 bg-surface p-3 shadow-[0_0_50px_-12px_var(--color-accent)]">
-              <Logo size={30} />
-            </div>
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            <span className="bg-gradient-to-r from-accent-hi to-accent-2 bg-clip-text text-transparent">
-              Fire
-            </span>
-            Drill
+          <h1 className="mb-1 flex justify-center">
+            <Wordmark className="h-12 w-auto drop-shadow-[0_0_40px_var(--color-accent)]" />
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">
             AI red team for your infrastructure.
