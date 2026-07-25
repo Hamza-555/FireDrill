@@ -6,10 +6,53 @@
 // pipeline stages themselves (recon→audit) are driven on demand via the
 // scripts/ runners; this process is what makes approvals actionable.
 import "./lib/loadenv"; // must be first — populates env before otel/db evaluate
+import { createServer } from "node:http";
 import { initOtel } from "@firedrill/otel";
-import { db } from "./lib/db";
+import { db, logEvent } from "./lib/db";
 import { applyRemediation } from "./pipeline/06-remediate";
 import { orchestrateAudit } from "./pipeline/orchestrate";
+
+// ── Single instance ───────────────────────────────────────────────
+//
+// Two agents is the single most expensive mistake you can make here: both
+// subscribe to Realtime, both receive every event, and both run the WHOLE
+// pipeline for one request. The atomic claims in orchestrate/06-remediate stop
+// duplicate WORK, but two agents still burn double the tokens and race on
+// shared state. It happens easily: `turbo run dev` already starts an agent, so
+// running `pnpm --filter @firedrill/agent start` alongside it gives you two.
+//
+// The guard is a listening socket rather than a PID file: the OS releases the
+// port when the process dies — however it dies, including SIGKILL — so there is
+// no stale lock to reason about. It doubles as a health endpoint.
+const PORT = Number(process.env.AGENT_PORT ?? 4200);
+
+const health = createServer((_req, res) => {
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ ok: true, pid: process.pid }));
+});
+
+// Acquire the lock BEFORE anything else — top-level await, so a second agent
+// exits here rather than after it has already subscribed to Realtime and
+// announced itself.
+await new Promise<void>((resolve) => {
+  health.once("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(
+        `\nAnother FireDrill agent is already running (port ${PORT} is taken).\n` +
+          `Refusing to start a second one — two agents double-process every audit.\n\n` +
+          `If you use \`turbo run dev\`, it already runs the agent; you do not need\n` +
+          `\`pnpm --filter @firedrill/agent start\` as well. To free the port:\n` +
+          `  npx kill-port ${PORT}     (or set AGENT_PORT to run a second deliberately)\n`,
+      );
+      process.exit(1);
+    }
+    throw err;
+  });
+  health.listen(PORT, "127.0.0.1", () => {
+    console.log(`agent: single-instance lock held on 127.0.0.1:${PORT}`);
+    resolve();
+  });
+});
 
 initOtel("firedrill-agent");
 
@@ -75,6 +118,101 @@ function startAudit(id: string): void {
   void orchestrateAudit(id).finally(() => auditInFlight.delete(id));
 }
 
+// ── Abandoned-run recovery ────────────────────────────────────────
+//
+// A run is CLAIMED by flipping audit_runs to 'running', and the pipeline then
+// lives entirely in this process's memory. If the process dies mid-run — a
+// crash, a tsx-watch reload, the laptop going down — nothing ever moves that
+// row again. reconcileRequested cannot help: it only looks at 'requested'.
+//
+// The visible symptom is an experiment frozen on "The agent is still working…"
+// forever, which reads as a hung product rather than a dead process. Observed
+// live: a run stopped after alert_fired and sat in `auditing` indefinitely,
+// even though the audit stage itself was fine when re-run by hand.
+//
+// The single-instance lock is what makes this safe to automate: only one agent
+// can hold the port, so any 'running' row still present when we boot belongs to
+// a process that no longer exists. Fail it honestly rather than resuming —
+// resuming mid-pipeline would have to guess which stage got how far, and a
+// wrong guess re-injects a fault or double-counts spend. A clear failure the
+// operator can re-run beats a clever recovery that lies.
+const STUCK_AFTER_MS = 30 * 60_000;
+const LIVE_EXPERIMENT_STATUSES = ["planned", "running", "observing", "auditing"];
+
+async function reconcileAbandoned(): Promise<void> {
+  const { data: runs, error } = await supabase
+    .from("audit_runs")
+    .select("id")
+    .eq("status", "running");
+  if (error) {
+    console.error("reconcileAbandoned: query failed:", error.message);
+    return;
+  }
+
+  for (const r of runs ?? []) {
+    console.warn(`reconcileAbandoned: audit run ${r.id} was orphaned — failing it`);
+    await supabase
+      .from("audit_runs")
+      .update({
+        status: "failed",
+        error:
+          "the agent process stopped mid-run (crash or restart) — re-run the audit",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", r.id)
+      .eq("status", "running");
+    await failAbandonedExperiments({ auditRunId: r.id });
+  }
+
+  // Experiments can also be orphaned with no run behind them — the scripts/
+  // entry points drive stages directly. Only touch ones old enough that no
+  // pipeline could still be working on them: the longest run is minutes, so a
+  // half-hour-old 'observing' row is certainly dead. Without the age check this
+  // would clobber an experiment a script is legitimately running right now.
+  await failAbandonedExperiments({
+    startedBefore: new Date(Date.now() - STUCK_AFTER_MS).toISOString(),
+  });
+}
+
+async function failAbandonedExperiments(scope: {
+  auditRunId?: string;
+  startedBefore?: string;
+}): Promise<void> {
+  let q = supabase
+    .from("experiments")
+    .select("id")
+    .in("status", LIVE_EXPERIMENT_STATUSES);
+  if (scope.auditRunId) q = q.eq("audit_run_id", scope.auditRunId);
+  if (scope.startedBefore) q = q.lt("started_at", scope.startedBefore);
+
+  const { data, error } = await q;
+  if (error) {
+    console.error("reconcileAbandoned: experiment query failed:", error.message);
+    return;
+  }
+
+  for (const e of data ?? []) {
+    const endedAt = new Date().toISOString();
+    const { data: claimed } = await supabase
+      .from("experiments")
+      .update({ status: "failed", ended_at: endedAt })
+      .eq("id", e.id)
+      .in("status", LIVE_EXPERIMENT_STATUSES)
+      .select("id")
+      .maybeSingle();
+    if (!claimed) continue; // it finished under us; leave it alone
+    // A terminal timeline event too: the detail page drops its live spinner on
+    // a `completed` event, so without one the row keeps animating even after
+    // the status says failed.
+    await logEvent(e.id, "completed", {
+      ended_at: endedAt,
+      ok: false,
+      error: "abandoned — the agent stopped mid-run",
+    });
+    console.warn(`reconcileAbandoned: experiment ${e.id} marked failed`);
+  }
+}
+
 // Catch-up for runs requested while the agent was down (INSERT arrives only as a
 // live event). Same shape as reconcileApproved.
 async function reconcileRequested(): Promise<void> {
@@ -114,12 +252,47 @@ const channel = supabase
 console.log(
   "FireDrill agent running — watching for approvals + one-click audit runs.",
 );
-void reconcileApproved();
-void reconcileRequested();
+// Order matters: clear orphans from the last process BEFORE picking up new
+// work, so a stale 'running' row can't be mistaken for live work.
+void reconcileAbandoned().then(() => {
+  void reconcileApproved();
+  void reconcileRequested();
+});
 
-async function shutdown() {
-  await supabase.removeChannel(channel);
+// Exit promptly and unconditionally on Ctrl+C.
+//
+// The old handler awaited removeChannel() with no bound. That is a network call
+// on a socket that may already be gone, so it could hang indefinitely — the
+// process ignored Ctrl+C and lived on as an orphan, which is how you end up
+// with several agents quietly sharing the same Realtime feed. Unsubscribing is
+// a courtesy; leaving is not optional. So: race the cleanup against a short
+// timer, and let a second Ctrl+C kill it outright.
+let shuttingDown = false;
+
+async function shutdown(signal: string) {
+  if (shuttingDown) {
+    console.log(`\n${signal} again — exiting now.`);
+    process.exit(1);
+  }
+  shuttingDown = true;
+  console.log(`\n${signal} — shutting down…`);
+
+  const timer = setTimeout(() => {
+    console.warn("agent: cleanup timed out — exiting anyway.");
+    process.exit(0);
+  }, 3000);
+  timer.unref();
+
+  await Promise.race([
+    Promise.allSettled([
+      supabase.removeChannel(channel),
+      new Promise<void>((r) => health.close(() => r())),
+    ]),
+    new Promise((r) => setTimeout(r, 3000)),
+  ]).catch(() => {});
+
   process.exit(0);
 }
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
+
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));
