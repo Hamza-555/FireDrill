@@ -1,4 +1,4 @@
--- 0003: experiments + experiment_events (the live timeline — heart of the app)
+-- 0003: experiments + experiment_events (the live timeline, heart of the app)
 -- experiment_events is written by the agent (service-role key) and consumed by
 -- the web app via Supabase Realtime.
 

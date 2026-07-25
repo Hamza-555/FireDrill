@@ -1,7 +1,7 @@
-// AI Playbook Generation (#5) — plain English → a reviewable YAML playbook.
+// AI Playbook Generation (#5), plain English → a reviewable YAML playbook.
 //
 // "Verify checkout still detects a 3s latency spike" becomes a real Playbook:
-// steps, parameters, and — the part that matters — an explicit detection
+// steps, parameters, and, the part that matters, an explicit detection
 // hypothesis per step (which SigNoz alert should fire, how fast, via which
 // signals). The output is a document a human reads, edits, and commits; it is
 // NOT executed automatically. Generation is a drafting aid, not an autopilot.
@@ -36,7 +36,7 @@ export async function generatePlaybook(
 ): Promise<GeneratedPlaybook> {
   if (!caps.containers.length) {
     throw new Error(
-      "generate: service catalog is empty — run recon before generating a playbook",
+      "generate: service catalog is empty, run recon before generating a playbook",
     );
   }
 
@@ -70,20 +70,20 @@ export async function generatePlaybook(
       const dropped = s.services.filter((svc) => !supported.includes(svc));
       if (dropped.length) {
         warnings.push(
-          `step "${s.name}": ${s.action} is not runnable on ${dropped.join(", ")} — removed.`,
+          `step "${s.name}": ${s.action} is not runnable on ${dropped.join(", ")}, removed.`,
         );
       }
       return { ...s, services: supported };
     })
     .filter((s) => {
       if (s.services.length) return true;
-      warnings.push(`step "${s.name}": no runnable target left — step removed.`);
+      warnings.push(`step "${s.name}": no runnable target left, step removed.`);
       return false;
     });
 
   if (!steps.length) {
     throw new Error(
-      `generate: every generated step targeted an unsupported service — ${warnings.join(" ")}`,
+      `generate: every generated step targeted an unsupported service, ${warnings.join(" ")}`,
     );
   }
 
@@ -109,7 +109,7 @@ every step the most important fields are the detection hypothesis:
 - signals: which of traces/logs/metrics should reveal this fault.
 
 Set should_alert=false ONLY to document an accepted blind spot the operator
-explicitly asked for. Otherwise true — an unnoticed fault is the finding.
+explicitly asked for. Otherwise true, an unnoticed fault is the finding.
 
 Rules:
 - Choose ONLY (service, fault) pairs listed in "Available experiments". Anything
@@ -119,7 +119,7 @@ Rules:
   has still produced useful signal.
 - Give each step a short kebab-case name and a ONE-sentence hypothesis.
 - name: short kebab-case for the whole playbook. description: one sentence.
-- Design the SMALLEST set of steps that answers the operator's question —
+- Design the SMALLEST set of steps that answers the operator's question, 
   typically 2-4. Never pad.`;
 
 function buildUserPrompt(request: string, runnable: [string, string[]][]): string {
@@ -127,12 +127,12 @@ function buildUserPrompt(request: string, runnable: [string, string[]][]): strin
     .map(([action, targets]) => {
       const t = EXPERIMENT_LIBRARY.find((x) => x.action_type === action);
       return [
-        `### ${action} — ${t?.title ?? action}`,
+        `### ${action}: ${t?.title ?? action}`,
         t?.description ?? "",
         `- runnable targets: ${targets.join(", ")}`,
         `- default params: ${JSON.stringify(t?.default_params ?? {})}`,
         `- expected signals: ${t?.expected_signals.join("/") ?? "traces"}`,
-        `- good alert: ${t?.expected_alert ?? "—"}`,
+        `- good alert: ${t?.expected_alert ?? "-"}`,
       ].join("\n");
     })
     .join("\n\n");

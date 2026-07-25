@@ -1,4 +1,4 @@
-// Recurring drills — "attack these services, this often, from now on".
+// Recurring drills, "attack these services, this often, from now on".
 //
 // The cadence model is one number (interval_minutes) plus the next due time,
 // not a cron expression. Cron is a poor thing to put in front of someone who
@@ -8,7 +8,7 @@
 // past".
 //
 // The selection uses the same hook as the one-click button, so a schedule can
-// never offer a (service, fault) pair the manual path would grey out — that
+// never offer a (service, fault) pair the manual path would grey out, that
 // would fire forever and produce nothing.
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -131,7 +131,7 @@ export function SchedulesPage() {
   return (
     <Page
       title="Schedules"
-      subtitle="Recurring drills. The agent launches these on its own, through the same pipeline the manual button uses — so 'it attacked our system overnight' is something you can check rather than claim."
+      subtitle="Recurring drills, launched by the agent through the same pipeline the manual button uses."
     >
       {isLoading && <Note>Loading…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
@@ -185,7 +185,7 @@ export function SchedulesPage() {
 
               <div className="flex flex-wrap gap-4 text-xs text-faint">
                 <span>
-                  Next: {s.enabled ? new Date(s.next_run_at).toLocaleString() : "—"}
+                  Next: {s.enabled ? new Date(s.next_run_at).toLocaleString() : "-"}
                 </span>
                 <span>
                   Last: {s.last_run_at ? new Date(s.last_run_at).toLocaleString() : "never"}
@@ -202,7 +202,7 @@ export function SchedulesPage() {
 
       {!canEdit && (
         <p className="text-xs text-faint">
-          You're a <code>viewer</code> — creating a schedule launches real chaos,
+          You're a <code>viewer</code>. Creating a schedule launches real chaos,
           so it needs the operator or admin role.
         </p>
       )}
@@ -273,7 +273,7 @@ function ScheduleForm({
     <section className="space-y-3">
       <SectionHeading
         title="New schedule"
-        hint="The agent must be running for a schedule to fire — it is the process that watches the clock."
+        hint="The agent must be running for a schedule to fire, since it is the process watching the clock."
       />
       <Card className="space-y-4">
         <div className="flex flex-wrap items-end gap-3">
@@ -370,7 +370,7 @@ function ScheduleForm({
         <p className="text-sm text-muted">
           {runnablePairs === 0 ? (
             <span className="text-danger">
-              That combination has no runnable experiment — widen the selection.
+              That combination has no runnable experiment. Widen the selection.
             </span>
           ) : (
             <>

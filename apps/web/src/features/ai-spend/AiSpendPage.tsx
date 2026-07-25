@@ -68,7 +68,7 @@ export function AiSpendPage() {
   return (
     <Page
       title="AI Spend"
-      subtitle="What the agent's own reasoning cost, rolled up from its gen_ai.* spans — so this page agrees with SigNoz by construction."
+      subtitle="What the agent's own reasoning cost, rolled up from its gen_ai.* spans, so this page and SigNoz report the same numbers."
     >
       {isLoading && <Note>Loading spend…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
@@ -91,7 +91,7 @@ export function AiSpendPage() {
           <section className="space-y-4">
             <SectionHeading
               title="Cost by agent"
-              hint="Which of the five is actually expensive to think with. Recon and Chaos are absent on purpose — neither calls a model."
+              hint="Cost per agent. Recon and Chaos are absent because neither calls a model."
             />
             <Card className="space-y-4">
               {byStage.map((s) => {
@@ -169,7 +169,7 @@ function groupByStage(rows: SpendRow[]): StageAgg[] {
     cur.cost += Number(r.cost_usd ?? 0);
     map.set(r.stage, cur);
   }
-  // Most expensive first — the bar chart's whole job is to show what dominates.
+  // Most expensive first, the bar chart's whole job is to show what dominates.
   return [...map.values()].sort((a, b) => b.cost - a.cost);
 }
 

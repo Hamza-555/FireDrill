@@ -2,10 +2,10 @@ import type { ReactNode } from "react";
 
 /**
  * Tiny, dependency-free markdown renderer for the exact subset that
- * apps/agent/report.ts emits: h1–h3, GFM pipe tables, `- ` lists, `---` rules,
+ * apps/agent/report.ts emits: h1-h3, GFM pipe tables, `- ` lists, `---` rules,
  * paragraphs, and inline **bold** / `code` / _italic_ / [links](url).
  *
- * It is deliberately NOT a general markdown parser — we control the source, so
+ * It is deliberately NOT a general markdown parser, we control the source, so
  * this stays small and predictable. If report.ts grows new markdown, extend
  * this in lockstep.
  */
@@ -214,7 +214,7 @@ function Inline({ text }: { text: string }): ReactNode {
         </a>,
       );
     } else {
-      // italic — only when the underscores sit on word boundaries, so tokens
+      // italic, only when the underscores sit on word boundaries, so tokens
       // like service_name are left as literal text.
       const prev = text[m.index - 1];
       const next = text[m.index + tok.length];

@@ -1,26 +1,20 @@
-// The dead-man's switch: an n8n workflow that watches SigNoz from outside it.
+// The dead man's switch: an n8n workflow that watches SigNoz from outside it.
+// It runs on its own schedule, asks SigNoz whether any spans arrived recently,
+// and fails loudly when the answer is no.
 //
-// WHY THIS EXISTS, precisely. FireDrill's collector-outage drill takes the
-// OpenTelemetry collector down. Every service keeps serving users perfectly
-// and all telemetry stops at once, so no application alert can fire — there is
-// nothing left to count. The obvious fix, an ingestion-volume rule in SigNoz,
-// does not work either: measured on this install, a `count() < N` rule stayed
-// inactive through a 3.5-minute total outage, with and without SigNoz's
-// alertOnAbsent, because when volume reaches zero the query returns NO SERIES
-// rather than a low value and a threshold rule has nothing to compare.
-// SigNoz's own otelcol_receiver_accepted_spans has matching gaps, since it
-// ships through the collector that died.
+// An ingestion-volume rule inside SigNoz cannot do this job. Measured on this
+// install: a `count() < N` rule stayed inactive through a 3.5-minute total
+// collector outage, with and without alertOnAbsent, because at zero volume the
+// query returns no series rather than a low value and a threshold rule has
+// nothing to compare. otelcol_receiver_accepted_spans has matching gaps, since
+// it ships through the collector that died.
 //
-// Nothing inside a monitoring system can witness that monitoring system
-// failing. The fix has to live outside it — which is what this is. n8n runs on
-// its own schedule, asks SigNoz "have any spans arrived recently?", and fails
-// loudly when the answer is no. Absence of an answer is also a failure, which
-// is correct: a watchdog that cannot reach the thing it watches has found
-// something worth waking someone for.
+// No answer is also treated as a failure. A watchdog that cannot reach what it
+// watches has found something worth waking someone for.
 import { n8nBaseUrl, n8nFetch } from "./client";
 
 export interface WatchdogSpec {
-  /** Workflow name. Idempotency key — same name, same watchdog. */
+  /** Workflow name. Idempotency key, same name, same watchdog. */
   name: string;
   /** How far back each check looks, in minutes. */
   lookbackMinutes: number;
@@ -34,13 +28,13 @@ export interface WatchdogSpec {
 
 // Detection latency is lookback + interval, and the lookback dominates: a
 // window that still contains pre-outage spans reports healthy, so a 2-minute
-// lookback simply cannot notice a 2-minute blackout — by the time the window
+// lookback simply cannot notice a 2-minute blackout, by the time the window
 // is clear of good data the outage is over. One minute is the useful floor
 // here: normal traffic puts thousands of spans in a 60s window against a floor
 // of 1, so there is enormous headroom before ingest lag could cause a false
 // positive, and a blackout is caught within about two minutes.
 export const DEFAULT_WATCHDOG: WatchdogSpec = {
-  name: "FireDrill — telemetry dead-man's switch",
+  name: "FireDrill telemetry dead man's switch",
   lookbackMinutes: 1,
   minSpans: 1,
   everyMinutes: 1,
@@ -52,7 +46,7 @@ export const DEFAULT_WATCHDOG: WatchdogSpec = {
  * Where SigNoz lives *from inside the n8n container*.
  *
  * SIGNOZ_URL is written from FireDrill's point of view, and it is usually
- * http://localhost:8080. Inside a container, localhost is that container — the
+ * http://localhost:8080. Inside a container, localhost is that container, the
  * watchdog would poll n8n itself and cheerfully report that everything is
  * fine, which is the worst possible failure for a dead-man's switch. So
  * loopback is rewritten to the host gateway. N8N_SIGNOZ_URL overrides for any
@@ -75,9 +69,9 @@ export function signozUrlForN8n(): string {
 // The SigNoz key goes into an n8n credential rather than into the workflow's
 // header parameters. Both are stored on the same machine, but a workflow
 // definition is readable in plain text through the API that any n8n token can
-// call, and writing an admin-scoped key there — in a product whose entire
-// subject is monitoring hygiene — is not a thing to do casually.
-const CREDENTIAL_NAME = "FireDrill — SigNoz API key";
+// call, and writing an admin-scoped key there, in a product whose entire
+// subject is monitoring hygiene, is not a thing to do casually.
+const CREDENTIAL_NAME = "FireDrill SigNoz API key";
 
 interface CredentialRef {
   id: string;
@@ -89,7 +83,7 @@ async function ensureSigNozCredential(): Promise<CredentialRef> {
   if (!key) throw new Error("SIGNOZ_API_KEY is not set");
 
   // n8n's public API has no "list credentials" endpoint, so we cannot check
-  // for an existing one — creating a duplicate is harmless (the workflow
+  // for an existing one, creating a duplicate is harmless (the workflow
   // references the one we just made) and far better than failing.
   const created = await n8nFetch<{ id?: string; name?: string }>(
     "/api/v1/credentials",
@@ -120,7 +114,7 @@ function buildNodes(spec: WatchdogSpec, credential: CredentialRef) {
     `aggregations: [{ expression: 'count()' }] } }] } }) }}`;
 
   // A thrown error fails the execution, which is the signal FireDrill reads
-  // back — and which n8n surfaces in its own UI as a failed run.
+  // back, and which n8n surfaces in its own UI as a failed run.
   const verdict = `
 const res = $input.first().json;
 const rows = res?.data?.data?.results?.[0]?.data ?? [];
@@ -129,7 +123,7 @@ const floor = ${spec.minSpans};
 
 if (!Number.isFinite(spans) || spans < floor) {
   throw new Error(
-    'TELEMETRY BLACKOUT — SigNoz has received ' + spans +
+    'TELEMETRY BLACKOUT: SigNoz has received ' + spans +
     ' spans in the last ${spec.lookbackMinutes} minute(s) (expected at least ' + floor + ').' +
     ' Either the collector is down or nothing is reporting. No alert inside SigNoz' +
     ' can tell you this, which is why this watchdog runs outside it.'
@@ -227,7 +221,7 @@ export async function createWatchdog(
   const existing = await findByName(spec.name);
   if (existing?.id) {
     const id = String(existing.id);
-    // It may exist but be switched off — an inactive watchdog is not a
+    // It may exist but be switched off, an inactive watchdog is not a
     // watchdog, so make sure it is running before reporting success.
     const active = existing.active ? true : await activate(id);
     return { id, name: spec.name, url: workflowUrl(id), active, alreadyExisted: true };

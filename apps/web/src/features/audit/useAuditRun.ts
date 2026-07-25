@@ -14,7 +14,7 @@ import { supabase } from "@/lib/supabase";
  * jump to that experiment's live timeline where the story continues.
  *
  * Shared by the one-click CTA and the playbook editor so both behave
- * identically — the editor previously navigated away immediately and looked
+ * identically, the editor previously navigated away immediately and looked
  * like it had done nothing.
  */
 export interface AuditRunState {

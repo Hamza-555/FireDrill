@@ -35,7 +35,7 @@ export function ReportsPage() {
   return (
     <Page
       title="Reports"
-      subtitle="Shareable resilience reports. Anyone with the link can read one — no account, no login."
+      subtitle="Shareable resilience reports. Anyone with the link can read one, with no account and no login."
     >
       {isLoading && <Note>Loading reports…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
@@ -70,7 +70,7 @@ function ReportCard({ report }: { report: ReportRow }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      /* clipboard blocked — the open link still works */
+      /* clipboard blocked, the open link still works */
     }
   };
 

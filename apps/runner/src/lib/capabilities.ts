@@ -1,36 +1,31 @@
-// What chaos is possible against the target system RIGHT NOW.
+// What chaos is possible against the target system right now.
 //
-// This exists to kill a class of bug rather than a specific one. The library
-// used to carry hardcoded `supported_services` lists that had to be kept in
-// sync by hand with the runner's flag maps and with whatever the demo happened
-// to be running. Any drift — a renamed service, a removed flag, a container
-// that failed to start — produced experiments that were planned confidently and
-// then failed at injection, or worse, silently targeted the wrong thing.
-//
-// So capability is DERIVED, never declared: containers come from Docker, flag
-// support comes from the flag file. Change the demo however you like and the
-// planner's options change with it, with no catalog to update.
+// Capability is derived, never declared: containers come from Docker, flag
+// support from the flag file. A hardcoded `supported_services` list has to be
+// kept in sync by hand with the runner's flag maps and with whatever the demo is
+// actually running, and any drift (a renamed service, a removed flag, a
+// container that failed to start) produces experiments that plan cleanly and
+// then fail at injection, or target the wrong thing silently.
 import { inspectTargetProject, serviceNameOf } from "./docker";
 import { flagCapabilities } from "../actions/flagd";
 
 // Containers the runner refuses to disrupt, because breaking them breaks the
-// experiment harness itself rather than the system under test:
-//   flagd          — hosts the flags; freeze it and a flag-based revert writes
-//                    the file but never takes effect, leaving the demo faulted.
-//   load-generator — produces the traffic every measurement depends on; stop it
-//                    and every service reads as "no impact" for the wrong reason.
-//   telemetry-docs — a static docs sidecar; no dependents, no signal, no point.
+// experiment harness rather than the system under test:
+//   flagd           hosts the flags. Freeze it and a flag-based revert writes
+//                   the file but never takes effect, leaving the demo faulted.
+//   load-generator  produces the traffic every measurement depends on. Stop it
+//                   and every service reads as "no impact" for the wrong reason.
+//   telemetry-docs  a static docs sidecar. No dependents, no signal.
 //
-// otel-collector is deliberately NOT here. Taking it down is the single most
-// on-point experiment this product can run — it is a total observability
-// outage — and refusing to test it would undercut the whole pitch. It is
-// flagged as high-blast-radius in the library instead.
+// otel-collector is deliberately absent. Taking it down is a total observability
+// outage, which is the experiment this product exists to run. The library flags
+// it as high blast radius instead.
 const DENYLIST = new Set(["flagd", "load-generator", "telemetry-docs"]);
 
 export interface Capabilities {
   /** Compose service names that are running and permitted as targets. */
   containers: string[];
-  /** Present but refused, with the reason — surfaced so the UI can explain. */
+  /** Present but refused, with the reason, surfaced so the UI can explain. */
   denied: string[];
   /** Services that can take each flag-driven action. */
   flags: { errors: string[]; latency: string[] };
@@ -40,7 +35,7 @@ export interface Capabilities {
 }
 
 export async function getCapabilities(): Promise<Capabilities> {
-  // The target project is resolved in docker.ts — the same resolution the
+  // The target project is resolved in docker.ts, the same resolution the
   // injection-time allowlist uses, so what we advertise as breakable and what
   // the runner will actually agree to touch cannot disagree.
   const { project, containers } = await inspectTargetProject();

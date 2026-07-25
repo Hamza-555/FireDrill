@@ -28,7 +28,7 @@ export function db(): SupabaseClient {
 //
 // `actor` should be an AgentIdT from @firedrill/shared ("planner", "chaos",
 // "auditor", "remediation") so the timeline can attribute each line to the
-// agent that produced it — or a user identifier for human actions like
+// agent that produced it, or a user identifier for human actions like
 // approval. It defaults to the generic "agent" for anything the roster does
 // not cover, e.g. the orchestrator's own bookkeeping events.
 export async function logEvent(
@@ -65,7 +65,7 @@ export async function completeExperiment(experimentId: string): Promise<void> {
 // and the budget alert. experimentId is null for org-level calls (e.g. plan,
 // which designs many experiments in one call); auditRunId is null outside a
 // one-click audit. Both are carried so a run-scoped report can bill exactly the
-// calls that run made — including the org-level ones with no experiment.
+// calls that run made, including the org-level ones with no experiment.
 export async function persistSpend(
   orgId: string,
   stage: string,
@@ -82,6 +82,6 @@ export async function persistSpend(
     tokens_out: usage.tokens_out,
     cost_usd: usage.cost_usd,
   });
-  // Cost accounting must never break the pipeline — log and move on.
+  // Cost accounting must never break the pipeline, log and move on.
   if (error) console.error(`persistSpend(${stage}) failed: ${error.message}`);
 }

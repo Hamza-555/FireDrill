@@ -6,7 +6,7 @@
 //
 // This is the self-observability claim made checkable. FireDrill's LLM calls
 // carry OpenTelemetry GenAI semconv attributes, ship to SigNoz like any other
-// service's telemetry, and this stands up the dashboard that reads them —
+// service's telemetry, and this stands up the dashboard that reads them
 // through the same write path the Remediation Agent uses on your monitoring.
 import { config } from "dotenv";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,7 @@ const board = await createSelfObservabilityDashboard();
 
 console.log(
   board.alreadyExisted
-    ? `\nAlready exists — "${board.title}"`
+    ? `\nAlready exists, "${board.title}"`
     : `\nCreated "${board.title}"`,
 );
 console.log(`  ${board.url}\n`);

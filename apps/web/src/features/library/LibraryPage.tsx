@@ -99,7 +99,7 @@ function TemplateCard({
                     : template.targets.kind === "flagged"
                       ? "services with a demo failure flag"
                       : template.targets.services.join(", ")}{" "}
-                  — none available here
+                  none available here
                 </span>
               )}
             </Detail>
@@ -144,11 +144,11 @@ export function LibraryPage() {
   return (
     <Page
       title="Experiment Library"
-      subtitle="The vetted menu of chaos experiments FireDrill can run. The planner selects from this catalog — it never invents a fault. Targets shown are intersected with the services recon actually discovered."
+      subtitle="The chaos experiments FireDrill can run. The planner selects from this catalog and never invents a fault. Targets are intersected with the services recon discovered."
     >
       {caps.containers.length === 0 ? (
         <Note icon="◇">
-          No live capability yet, so no fault has a target. Run recon — it asks
+          No live capability yet, so no fault has a target. Run recon, which asks
           the runner what the target system can actually take right now.
         </Note>
       ) : (

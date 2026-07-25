@@ -1,4 +1,4 @@
-# FireDrill — override layer for the opentelemetry-demo compose stack.
+# FireDrill, override layer for the opentelemetry-demo compose stack.
 #
 # Copy to:  <demo>/compose.override.yaml
 # Docker Compose auto-loads `compose.override.yaml` next to `compose.yaml`, so
@@ -8,12 +8,12 @@
 # Deliberately minimal. Earlier versions of this file excluded services and
 # rewrote depends_on; both caused worse failures than they solved (Envoy builds
 # one cluster per upstream and refuses to start on a missing address). The demo
-# is self-consistent — leave it alone and change only what we must.
+# is self-consistent, leave it alone and change only what we must.
 
 services:
   otel-collector:
     environment:
-      # Where the demo collector ships telemetry — the self-hosted SigNoz OTel
+      # Where the demo collector ships telemetry, the self-hosted SigNoz OTel
       # collector on the host. otelcol-config-extras.yml reads this; default is
       # host.docker.internal:4317. No ingestion key is needed for self-hosted.
       - SIGNOZ_OTLP_ENDPOINT=${SIGNOZ_OTLP_ENDPOINT:-host.docker.internal:4317}
@@ -26,13 +26,13 @@ services:
   # ── Memory headroom for the starved services ──────────────────────
   #
   # compose.yaml caps several services at 20M. That is the upstream demo's
-  # default, sized for a machine running ONLY the demo — we run it alongside
+  # default, sized for a machine running ONLY the demo, we run it alongside
   # self-hosted SigNoz and ClickHouse.
   #
   # Under that cap the Go services sit at ~71% of their limit and GC
   # continuously. Measured on an idle system with no fault injected:
   # product-catalog burned 210% CPU and checkout 236% to serve ~4.5 req/s,
-  # and p99 sat at 4426ms against a 400ms alert threshold — so
+  # and p99 sat at 4426ms against a 400ms alert threshold, so
   # product-catalog-p99-latency-high fired permanently, on nothing.
   #
   # That breaks FireDrill specifically: a 4-second baseline drowns every
@@ -40,7 +40,7 @@ services:
   # demonstrate detection. It also pushed the host hard enough to take Docker
   # Desktop down twice.
   #
-  # These are raised, not removed — the limits still bound blast radius, and
+  # These are raised, not removed, the limits still bound blast radius, and
   # memory-pressure experiments still have a real ceiling to squeeze against.
   checkout:
     deploy:

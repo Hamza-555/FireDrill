@@ -1,12 +1,12 @@
--- 0007: audit_runs — the "one-click audit" orchestration request.
+-- 0007: audit_runs, the "one-click audit" orchestration request.
 --
 -- The primary CTA. The web inserts a row (status=requested); the agent server
--- subscribes over Realtime, runs the full spine for that org —
--- recon → plan → execute → observe → audit → remediate(propose) → report —
+-- subscribes over Realtime, runs the full spine for that org
+-- recon → plan → execute → observe → audit → remediate(propose) → report
 -- and updates status/stage/experiment_id/report_slug as it goes. The web watches
 -- the row (to jump to the created experiment) and the experiment's own timeline
 -- (already live via Realtime) to tell the story. Applying the proposed fixes
--- stays a separate human step (the RemediationsPanel gate) — this orchestrates
+-- stays a separate human step (the RemediationsPanel gate), this orchestrates
 -- through PROPOSE, never auto-apply.
 
 create type public.audit_run_status as enum (
@@ -34,7 +34,7 @@ create index audit_runs_org_idx on public.audit_runs (org_id, created_at desc);
 
 -- ── RLS ───────────────────────────────────────────────────────────
 -- Read: any member of the owning org. Insert (trigger a run): admin/operator
--- only — the same gate as approving a fix; a run injects real chaos. The agent
+-- only, the same gate as approving a fix; a run injects real chaos. The agent
 -- (service-role) does every status update.
 alter table public.audit_runs enable row level security;
 

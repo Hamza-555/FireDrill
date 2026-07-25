@@ -1,6 +1,6 @@
 // Single HTTP entry point for ALL SigNoz access (CLAUDE.md: no SigNoz calls
 // outside packages/signoz). Works against SigNoz Cloud or a self-hosted
-// install — only SIGNOZ_URL / SIGNOZ_API_KEY differ.
+// install, only SIGNOZ_URL / SIGNOZ_API_KEY differ.
 //
 // The API key comes from SigNoz: Settings > Service Accounts > Keys tab.
 
@@ -16,7 +16,7 @@ export class SigNozError extends Error {
 }
 
 // Absolute, scheme-normalized SigNoz origin. Shared by the API client and the
-// UI-link builder (dashboards.ts) — the API and web UI share one origin.
+// UI-link builder (dashboards.ts), the API and web UI share one origin.
 export function signozBaseUrl(): string {
   const raw = process.env.SIGNOZ_URL?.trim();
   if (!raw) throw new Error("SIGNOZ_URL is not set");

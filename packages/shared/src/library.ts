@@ -2,31 +2,25 @@ import { z } from "zod";
 import { ActionType } from "./experiment";
 import { type Capabilities, namesFor } from "./capabilities";
 
-// ── The Experiment Library ────────────────────────────────────────────
+// The experiment library: the catalog the planner selects from. It never
+// invents an experiment, it picks a (template, service) pair that is possible
+// right now.
 //
-// A curated catalog of chaos experiments FireDrill knows how to run safely, and
-// the menu the planner selects from. It never invents an experiment; it picks a
-// (template, service) pair that is possible RIGHT NOW.
+// A template declares HOW its targets are found, never WHICH services they are.
+// Capability comes from the runner's GET /capabilities, meaning live containers
+// and flags actually present in the flag file, and is resolved at plan time.
+// Rename a service or stop a container and the catalog follows, because there is
+// no second list to update.
 //
-// The rule that shapes this file: a template declares HOW its targets are found,
-// never WHICH services they are. Capability comes from the runner
-// (GET /capabilities — live containers + flags actually present in the demo's
-// flag file) and is resolved at plan time. Rename a service, remove a flag, stop
-// a container, add a new one: the catalog follows automatically, because there
-// is no second list to update.
+// Two families of mechanism:
 //
-// Two families of mechanism, and the difference is the whole reason this
-// rewrite exists:
+//   app-level (latency, errors) use the demo's own flagd flags. High fidelity,
+//   since they are failures the demo's authors built, but they exist for only a
+//   few services and their magnitude is whatever the flag does.
 //
-//   APP-LEVEL (latency, errors) go through the demo's own flagd flags. High
-//   fidelity — they are the failures the demo's authors built — but they exist
-//   for only a handful of services, and their magnitude is whatever the flag
-//   does, not what we asked for.
-//
-//   CONTAINER-LEVEL (kill-restart, cpu-stress, pause, memory-pressure,
-//   network-partition) act on Docker. They work on EVERY container, need
-//   nothing from the application, and are what make the whole catalog testable
-//   instead of just the flagged few.
+//   container-level (kill-restart, cpu-stress, pause, memory-pressure,
+//   network-partition) act on Docker. They work on every container and need
+//   nothing from the application.
 
 export const TelemetrySignal = z.enum(["traces", "logs", "metrics"]);
 export type TelemetrySignal = z.infer<typeof TelemetrySignal>;
@@ -55,14 +49,14 @@ export type TargetRule = z.infer<typeof TargetRule>;
 
 // Where the fault actually becomes visible. Hard-won: a fault is not
 // necessarily observable on the service it hits. Kill or partition a container
-// and it stops emitting entirely — zero errors, because zero everything. The
+// and it stops emitting entirely, zero errors, because zero everything. The
 // planner and the audit both need this to avoid expecting a signal in a place
 // that is structurally incapable of producing one.
 // "pipeline" is the odd one out and the reason this enum earns its keep: the
 // fault lands on the telemetry system itself, so the signal is on NO service.
 // Every service stays healthy and stops reporting at the same moment, which
 // means an alert scoped to any single service is structurally incapable of
-// catching it — only a rule watching ingestion volume can.
+// catching it, only a rule watching ingestion volume can.
 export const SignalLocation = z.enum(["target", "callers", "both", "pipeline"]);
 export type SignalLocation = z.infer<typeof SignalLocation>;
 
@@ -97,7 +91,7 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     description:
       "Inject multi-second added latency into a service's responses to test whether slow dependencies are detected before users feel them.",
     mechanism:
-      "flagd slowdown flags (imageSlowLoad, intlShippingSlowdown) — the demo's own latency scenarios, hot-reloaded.",
+      "flagd slowdown flags (imageSlowLoad, intlShippingSlowdown), the demo's own latency scenarios, hot-reloaded.",
     targets: { kind: "flagged" },
     default_params: { duration_s: 180, latency_ms: 5000 },
     expected_signals: ["traces", "metrics"],
@@ -105,7 +99,7 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     observed_reality:
       "The delay is often served by the proxy in front of the target, so the target's own p99 barely moves. Measured: image-provider stayed flat while frontend-proxy p99 went 2501ms -> 10004ms.",
     expected_alert:
-      "A p99/p95 latency alert on whichever service actually serves the delay — usually the proxy or the caller, not the target.",
+      "A p99/p95 latency alert on whichever service actually serves the delay, usually the proxy or the caller, not the target.",
     success_criteria:
       "Trace p99 rises above baseline on the target OR one of its callers, and a latency alert fires within the max time-to-detect.",
     blast_radius:
@@ -126,7 +120,7 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     expected_signals: ["traces", "logs"],
     signal_lands_on: "both",
     observed_reality:
-      "Yield varies enormously by service, so never size a count threshold from the requested percentage. Measured: product-catalog is by far the strongest — 185 error spans on the target, 510 on frontend, 14 on checkout. ad is an ON/OFF flag with no rate at all and yields ~4% (4 spans in 106 requests). cart is the weakest: even at a true 100% it produced ZERO error spans, because its callers swallow and retry — the pain surfaced earlier as checkout p99 going 2266ms -> 138686ms instead. Prefer product-catalog when the drill needs a measurable error rate.",
+      "Yield varies enormously by service, so never size a count threshold from the requested percentage. Measured: product-catalog is by far the strongest, 185 error spans on the target, 510 on frontend, 14 on checkout. ad is an ON/OFF flag with no rate at all and yields ~4% (4 spans in 106 requests). cart is the weakest: even at a true 100% it produced ZERO error spans, because its callers swallow and retry, the pain surfaced earlier as checkout p99 going 2266ms -> 138686ms instead. Prefer product-catalog when the drill needs a measurable error rate.",
     expected_alert:
       "An error-rate alert on the failing service, OR a latency/throughput alert on its callers when retries absorb the errors.",
     success_criteria:
@@ -151,9 +145,9 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     expected_signals: ["traces", "metrics"],
     signal_lands_on: "callers",
     observed_reality:
-      "The killed service emits NOTHING while down — its own error rate stays at exactly zero, which reads as 'healthy' to any rule watching it. Measured twice: product-catalog went 714 requests -> 0 with 0 errors while frontend logged 338 errors and checkout 12; recommendation went 57 -> 0 while frontend logged 148.",
+      "The killed service emits NOTHING while down, its own error rate stays at exactly zero, which reads as 'healthy' to any rule watching it. Measured twice: product-catalog went 714 requests -> 0 with 0 errors while frontend logged 338 errors and checkout 12; recommendation went 57 -> 0 while frontend logged 148.",
     expected_alert:
-      "An error-rate alert on the callers, or an availability alert on the target's request volume collapsing — NOT the target's own error rate.",
+      "An error-rate alert on the callers, or an availability alert on the target's request volume collapsing. NOT the target's own error rate.",
     success_criteria:
       "The target's request volume collapses while its callers error, and an alert covering that fires within the max time-to-detect.",
     blast_radius:
@@ -175,7 +169,7 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     expected_signals: ["traces", "metrics"],
     signal_lands_on: "both",
     observed_reality:
-      "The most reliable and largest signal in the catalog, and it reproduces. Measured twice on product-catalog: p99 44ms -> 1400ms on the target, cascading to frontend 120 -> 2275ms, recommendation 21 -> 1344ms, checkout ~8900ms. Errors stay at zero throughout — callers block rather than fail.",
+      "The most reliable and largest signal in the catalog, and it reproduces. Measured twice on product-catalog: p99 44ms -> 1400ms on the target, cascading to frontend 120 -> 2275ms, recommendation 21 -> 1344ms, checkout ~8900ms. Errors stay at zero throughout, callers block rather than fail.",
     expected_alert:
       "A latency or CPU/saturation alert on the throttled service; its callers' p99 will move too.",
     success_criteria:
@@ -190,7 +184,7 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     title: "Dependency hang (timeout)",
     action_type: "pause",
     description:
-      "Freeze a service mid-flight so callers block on it instead of getting a fast failure — the classic missing-timeout incident.",
+      "Freeze a service mid-flight so callers block on it instead of getting a fast failure, the classic missing-timeout incident.",
     mechanism:
       "Docker pause (freezer cgroup). The container stays up and holds its TCP connections, so callers wait on their own deadlines rather than getting connection-refused.",
     targets: { kind: "any_container" },
@@ -198,15 +192,15 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     expected_signals: ["traces", "metrics"],
     signal_lands_on: "callers",
     observed_reality:
-      "Measured on recommendation: frontend p99 went 29089ms -> 83421ms while the frozen service emitted nothing at all (its exporter is frozen with it), so the target looks idle rather than broken. Everything observable is on the callers — p99 climbing toward their timeout ceiling, then error spans once deadlines expire.",
+      "Measured on recommendation: frontend p99 went 29089ms -> 83421ms while the frozen service emitted nothing at all (its exporter is frozen with it), so the target looks idle rather than broken. Everything observable is on the callers, p99 climbing toward their timeout ceiling, then error spans once deadlines expire.",
     expected_alert:
-      "A p99 latency alert on the CALLERS, or a timeout/deadline-exceeded error alert. A rule watching the target itself cannot fire — it has no data to fire on.",
+      "A p99 latency alert on the CALLERS, or a timeout/deadline-exceeded error alert. A rule watching the target itself cannot fire: it has no data to fire on.",
     success_criteria:
       "Caller p99 climbs toward their timeout and an alert covering caller latency or errors fires within the max time-to-detect.",
     blast_radius:
       "Callers block on the frozen service and may exhaust connection pools; the effect propagates up the call chain.",
     safety:
-      "Unpause restores the process exactly as it was — no restart, no state loss. Reverted on window expiry and on runner shutdown.",
+      "Unpause restores the process exactly as it was, no restart, no state loss. Reverted on window expiry and on runner shutdown.",
     high_blast_radius: false,
   },
   {
@@ -222,7 +216,7 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     expected_signals: ["traces", "metrics"],
     signal_lands_on: "both",
     observed_reality:
-      "Measured on cart at 25% (160MB -> 40MB): the target's own p99 went 157ms -> 6237ms, and errors appeared upstream — frontend 0 -> 20, checkout 0 -> 2. Reverts cleanly with no OOM kill at 25%. Squeeze harder and the kernel OOM-kills the process, which the restart policy then quietly repairs — an availability event that leaves almost no trace, which is exactly the blind spot worth auditing.",
+      "Measured on cart at 25% (160MB -> 40MB): the target's own p99 went 157ms -> 6237ms, and errors appeared upstream, frontend 0 -> 20, checkout 0 -> 2. Reverts cleanly with no OOM kill at 25%. Squeeze harder and the kernel OOM-kills the process, which the restart policy then quietly repairs, an availability event that leaves almost no trace, which is exactly the blind spot worth auditing.",
     expected_alert:
       "A container memory or restart-count alert, or a latency alert once GC pressure bites. An OOM kill may show only as a brief gap in the target's traces.",
     success_criteria:
@@ -238,7 +232,7 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     title: "Network partition",
     action_type: "network-partition",
     description:
-      "Detach a service from the network so it is unreachable while still running — the split-brain case where the service believes it is healthy and its callers disagree.",
+      "Detach a service from the network so it is unreachable while still running, the split-brain case where the service believes it is healthy and its callers disagree.",
     mechanism:
       "Docker network disconnect for the window, then reconnect with the original endpoint aliases restored.",
     targets: { kind: "any_container" },
@@ -246,7 +240,7 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     expected_signals: ["traces", "metrics"],
     signal_lands_on: "callers",
     observed_reality:
-      "Measured on ad: request volume collapsed 26 -> 0 while the service stayed up, and DNS survived the reconnect (aliases are captured and restored). Note what did NOT happen — frontend logged zero errors, because ad is an optional widget it degrades around. On an optional dependency the ONLY signal is the target's volume going to zero; on a required one, expect caller errors instead. While partitioned the service cannot reach the collector either, so it emits nothing: telemetry identical to being dead, though the process is fine.",
+      "Measured on ad: request volume collapsed 26 -> 0 while the service stayed up, and DNS survived the reconnect (aliases are captured and restored). Note what did NOT happen, frontend logged zero errors, because ad is an optional widget it degrades around. On an optional dependency the ONLY signal is the target's volume going to zero; on a required one, expect caller errors instead. While partitioned the service cannot reach the collector either, so it emits nothing: telemetry identical to being dead, though the process is fine.",
     expected_alert:
       "An availability alert on the target's request volume collapsing to zero, plus a connection-error alert on the callers. Volume is the reliable one: a caller that degrades gracefully around an optional dependency never errors at all.",
     success_criteria:
@@ -254,7 +248,7 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     blast_radius:
       "Every caller of the partitioned service fails or retries until it is reattached.",
     safety:
-      "Endpoint aliases are captured before disconnecting and restored on reconnect — without that, service discovery would stay broken after the experiment ended.",
+      "Endpoint aliases are captured before disconnecting and restored on reconnect, without that, service discovery would stay broken after the experiment ended.",
     high_blast_radius: false,
   },
   {
@@ -269,13 +263,13 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
     expected_signals: ["traces", "metrics", "logs"],
     signal_lands_on: "pipeline",
     observed_reality:
-      "Unlike every other experiment, the fault is the ABSENCE of data everywhere at once. Nothing in the application is broken, so no application alert can fire. The collector emits no traces of its own either, so its per-service numbers are empty before AND during: the fault is visible only in system-wide totals. Measured: total spans 6337 -> 20 and services reporting 17 -> 7 over a 120s outage. CRITICALLY, no SigNoz rule catches this. A span-volume rule with operator '<' stayed inactive through a 3.5-minute total outage, with and without alertOnAbsent, because the query returns NO SERIES rather than a low value and a threshold rule has nothing to compare. The collector's own otelcol_receiver_accepted_spans metric shows matching gaps — it ships through the collector that died. Every in-band signal stops at the same instant.",
+      "Unlike every other experiment, the fault is the ABSENCE of data everywhere at once. Nothing in the application is broken, so no application alert can fire. The collector emits no traces of its own either, so its per-service numbers are empty before AND during: the fault is visible only in system-wide totals. Measured: total spans 6337 -> 20 and services reporting 17 -> 7 over a 120s outage. CRITICALLY, no SigNoz rule catches this. A span-volume rule with operator '<' stayed inactive through a 3.5-minute total outage, with and without alertOnAbsent, because the query returns NO SERIES rather than a low value and a threshold rule has nothing to compare. The collector's own otelcol_receiver_accepted_spans metric shows matching gaps, it ships through the collector that died. Every in-band signal stops at the same instant.",
     expected_alert:
-      "Nothing inside SigNoz can catch this, and that is the finding. Detection has to be OUT OF BAND — a dead-man's switch outside the telemetry pipeline that checks fresh spans are still arriving and alerts when they stop. An in-SigNoz volume rule looks like coverage, reads green, and never fires.",
+      "Nothing inside SigNoz can catch this, and that is the finding. Detection has to be OUT OF BAND, a dead-man's switch outside the telemetry pipeline that checks fresh spans are still arriving and alerts when they stop. An in-SigNoz volume rule looks like coverage, reads green, and never fires.",
     success_criteria:
       "Trace and metric volume collapse across ALL services simultaneously while the app stays healthy, and the drill reports the blackout as an uncoverable blind spot rather than proposing a rule that cannot fire.",
     blast_radius:
-      "No user-facing impact. Total observability loss for the window — including FireDrill's own measurements, which is the point.",
+      "No user-facing impact. Total observability loss for the window, including FireDrill's own measurements, which is the point.",
     safety:
       "Short window by default. The collector restarts clean; buffered telemetry from that window is lost, which is itself the finding.",
     high_blast_radius: true,
@@ -286,9 +280,9 @@ export const EXPERIMENT_LIBRARY: ExperimentTemplate[] = [
 
 /** The template for an action type, or undefined if none is catalogued. */
 export function templateFor(action: ActionType): ExperimentTemplate | undefined {
-  // Prefer the general template. Two templates can share an action_type —
+  // Prefer the general template. Two templates can share an action_type
   // "kill-restart" is both the generic container kill and the collector outage
-  // — and a caller who did not say which target they mean wants the general
+  //, and a caller who did not say which target they mean wants the general
   // one. Use templateForTarget when the target is known; it is almost always
   // known, and getting this wrong is expensive (see the note there).
   const candidates = EXPERIMENT_LIBRARY.filter((t) => t.action_type === action);
@@ -301,7 +295,7 @@ export function templateFor(action: ActionType): ExperimentTemplate | undefined 
  * A `named` template wins over a general one, because it exists precisely to
  * say "this container is a special case". Concretely: collector-outage and
  * kill-restart are both `kill-restart`, and resolving a collector outage to the
- * generic template got two things wrong at once — the fault was treated as
+ * generic template got two things wrong at once, the fault was treated as
  * landing on callers rather than on the pipeline, and the generic template's
  * measured-history text ("product-catalog went 714 requests -> 0 while frontend
  * logged 338 errors") was fed to the auditor, which reported those numbers as
@@ -368,7 +362,7 @@ export function resolveTargets(
 /**
  * Build the capability map the planner chooses from: which services can take
  * each action, given what is live. Actions with no possible target are omitted
- * entirely rather than offered as empty — the planner should never see a fault
+ * entirely rather than offered as empty, the planner should never see a fault
  * it cannot run.
  */
 export function capabilityMap(

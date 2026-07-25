@@ -1,4 +1,4 @@
--- 0014: monitoring_state — a readable mirror of FireDrill's two write targets.
+-- 0014: monitoring_state, a readable mirror of FireDrill's two write targets.
 --
 -- The web app needs to show what alert rules exist in SigNoz and what watchdogs
 -- exist in n8n, but it cannot ask either system directly: doing so would mean

@@ -1,18 +1,15 @@
-// Docker access + the chaos-safety allowlist.
+// Docker access and the chaos-safety allowlist.
 //
-// SAFETY (CLAUDE.md hard rule): the runner may only act on containers that
-// belong to the target-system compose project. resolveDemoContainer refuses
-// anything without label com.docker.compose.project=<target project>, so the
-// runner physically cannot kill FireDrill's own services, SigNoz, other
-// projects, or system containers — regardless of what it's asked to do.
+// The runner may act only on containers belonging to the target-system compose
+// project. resolveDemoContainer refuses anything without the label
+// com.docker.compose.project=<target project>, so it cannot touch FireDrill's
+// own services, SigNoz, other projects, or system containers.
 //
-// Which project that is gets RESOLVED here, once, and everything else asks.
-// It used to be a `?? "demo"` default duplicated in two files — a name you get
-// only because the demo happens to sit in a directory called `demo/`. Clone the
-// repo anywhere else and Compose names the project after that directory
-// instead; the runner then matched zero containers and reported, cheerfully,
-// that nothing was breakable, which is a hard failure to diagnose from the
-// outside. Worse, two copies of a safety boundary can drift apart.
+// The target project is resolved here, once, and every other module asks. A
+// hardcoded default would be wrong as soon as the repo is cloned into a
+// directory with another name, since Compose names the project after its
+// directory, and the runner would then match zero containers and report that
+// nothing is breakable. A safety boundary defined in two places can also drift.
 import Docker from "dockerode";
 import { containerFor } from "@firedrill/shared";
 
@@ -20,7 +17,7 @@ export const PROJECT_LABEL = "com.docker.compose.project";
 export const SERVICE_LABEL = "com.docker.compose.service";
 
 // Never a target: these are the observing/automation plane, not the system
-// under test. SigNoz is the observer — attacking it takes down the thing doing
+// under test. SigNoz is the observer, attacking it takes down the thing doing
 // the measuring. n8n runs the out-of-band watchdog, so breaking it would
 // disable the one detector that survives a telemetry blackout. FireDrill's own
 // services are, obviously, not to be attacked by FireDrill.
@@ -70,7 +67,7 @@ let announced = "";
  *
  * Honours RUNNER_COMPOSE_PROJECT when set; otherwise detects it, which is what
  * lets a fresh clone work with no configuration. Throws rather than guessing
- * when the answer is ambiguous — choosing wrong here means injecting a fault
+ * when the answer is ambiguous, choosing wrong here means injecting a fault
  * into something nobody asked us to touch.
  */
 export function resolveTargetProject(
@@ -100,7 +97,7 @@ export function resolveTargetProject(
   if (!candidates.length) {
     throw new Error(
       `No target system is running. Compose projects found: ` +
-        `${running.join(", ") || "(none)"} — SigNoz's own stack is excluded, ` +
+        `${running.join(", ") || "(none)"}. SigNoz's own stack is excluded, ` +
         `since it is the observer, not the system under test. Bring the demo up first.`,
     );
   }
@@ -116,7 +113,7 @@ export async function inspectTargetProject(): Promise<{
   containers: ContainerInfo[];
 }> {
   const list = (await getDocker().listContainers({
-    all: false, // running only — a stopped container cannot take a fault
+    all: false, // running only, a stopped container cannot take a fault
   })) as ContainerInfo[];
   const byProject = groupByProject(list);
   const project = resolveTargetProject(byProject);
@@ -138,14 +135,14 @@ export async function resolveDemoContainer(
   const wanted = containerFor(target);
   const d = getDocker();
 
-  // Identify the project from RUNNING containers only — a long-dead project
+  // Identify the project from RUNNING containers only, a long-dead project
   // left over from an old `compose up` must not make the choice ambiguous, or
   // worse, win it.
   const { project } = await inspectTargetProject();
 
   // Then look inside it with `all: true`, unlike capability detection: a
   // stopped container is not a valid target, but it is a valid thing to act on
-  // — the revert of a kill-restart must find a container that is, by design,
+  //, the revert of a kill-restart must find a container that is, by design,
   // currently down.
   const scoped = (await d.listContainers({
     all: true,

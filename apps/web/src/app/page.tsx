@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 /**
- * Shared page chrome. The title is deliberately large — a 20px heading made
+ * Shared page chrome. The title is deliberately large, a 20px heading made
  * every page read as a settings pane. At 30px the page announces itself, which
  * is what you want on a projector and in a screenshot.
  */
@@ -16,7 +16,7 @@ export function Page({
   subtitle?: ReactNode;
   children?: ReactNode;
   actions?: ReactNode;
-  /** Opt out of the reading-width cap — for editors and wide tables. */
+  /** Opt out of the reading-width cap, for editors and wide tables. */
   wide?: boolean;
 }) {
   return (

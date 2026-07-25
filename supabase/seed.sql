@@ -1,14 +1,14 @@
 -- Seed: demo org + demo-lite services + one sample experiment with timeline
 -- events, so the web UI has something to render before the agent has ever run.
 --
--- Run AFTER signing up in the web app (or Supabase dashboard) — the DO block
+-- Run AFTER signing up in the web app (or Supabase dashboard), the DO block
 -- attaches the earliest auth user as admin of the demo org. Without a user the
 -- org still seeds; you just cannot see it until someone is a member.
 --
 --   pnpm db:seed
 --
 -- Safe to re-run: it does nothing if the demo org already exists. Everything
--- here is placeholder scaffolding — 01-recon overwrites services and topology
+-- here is placeholder scaffolding, 01-recon overwrites services and topology
 -- with the real graph on its first pass.
 
 do $$
@@ -20,7 +20,7 @@ declare
   v_exp uuid;
 begin
   if exists (select 1 from public.orgs where name = 'FireDrill Demo') then
-    raise notice 'seed: "FireDrill Demo" org already exists — nothing to do.';
+    raise notice 'seed: "FireDrill Demo" org already exists, nothing to do.';
     return;
   end if;
 

@@ -1,6 +1,6 @@
 // Mirror SigNoz + n8n into `monitoring_state` so the web can render them.
 //
-// Neither system is reachable from the browser — both need privileged keys —
+// Neither system is reachable from the browser, both need privileged keys
 // so the agent is the only component that can answer "what alert rules exist"
 // and "what watchdogs are running". It polls on a timer and writes a snapshot;
 // the web subscribes to the row over Realtime.
@@ -81,7 +81,7 @@ async function readN8n(): Promise<MonitoringStateT["n8n"]> {
   try {
     const [wfRes, exRes] = await Promise.all([
       n8nFetch<{ data?: RawWorkflow[] }>("/api/v1/workflows?limit=250"),
-      // One call for all recent executions, then grouped — rather than one
+      // One call for all recent executions, then grouped, rather than one
       // call per workflow, which grows with the number of watchdogs.
       n8nFetch<{ data?: RawExecution[] }>("/api/v1/executions?limit=250").catch(
         () => ({ data: [] as RawExecution[] }),
@@ -131,7 +131,7 @@ async function readN8n(): Promise<MonitoringStateT["n8n"]> {
 async function readRunner(): Promise<MonitoringStateT["runner"]> {
   const url = process.env.RUNNER_URL ?? "http://127.0.0.1:4100";
   try {
-    // Unauthenticated by design — /capabilities reveals what is breakable, not
+    // Unauthenticated by design, /capabilities reveals what is breakable, not
     // how to break it, and the web needs it to render honest choices.
     const res = await fetch(`${url}/capabilities`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

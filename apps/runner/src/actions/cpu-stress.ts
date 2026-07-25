@@ -3,7 +3,7 @@
 // Rather than run a stress binary inside the target (most demo containers are
 // distroless and have no shell), we induce CPU *pressure* by throttling the
 // container's CFS quota. Starving it of CPU produces the same observable
-// symptom as a CPU-bound incident — latency climbs, throughput drops — and is
+// symptom as a CPU-bound incident, latency climbs, throughput drops, and is
 // fully reversible: we restore the prior quota when the window ends.
 //
 // cpu_load_pct is read as intensity: higher pct = tighter throttle. 90 leaves

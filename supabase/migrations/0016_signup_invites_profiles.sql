@@ -2,19 +2,19 @@
 --
 -- Until now a user could only exist by being created in the Supabase
 -- dashboard, and their role could only be set by hand in SQL. That is fine for
--- one developer and impossible for anyone else — including someone cloning
+-- one developer and impossible for anyone else, including someone cloning
 -- this repo to try it.
 --
 -- Three pieces:
---   profiles     — email mirrored out of auth.users, because org_members holds
+--   profiles, email mirrored out of auth.users, because org_members holds
 --                  only user_id and RLS (correctly) will not let the browser
 --                  read auth.users. Without this a member list can show that
 --                  three people exist but not who they are.
---   org_invites  — an admin pre-authorises an email + role. No mail is sent
+--   org_invites, an admin pre-authorises an email + role. No mail is sent
 --                  and none needs to be: the invite is claimed the next time
 --                  that person signs in, which works whether they had an
 --                  account already or make one afterwards.
---   claim_org_invites() — the one privileged step, scoped so it can only ever
+--   claim_org_invites(), the one privileged step, scoped so it can only ever
 --                  act on invites matching the CALLER'S OWN email.
 
 -- ── profiles ──────────────────────────────────────────────────────
@@ -99,7 +99,7 @@ create policy "org_invites: admin delete" on public.org_invites
 -- ── claiming ──────────────────────────────────────────────────────
 --
 -- security definer because it writes org_members, which only admins may write
--- — and the person accepting an invite is by definition not a member yet.
+--, and the person accepting an invite is by definition not a member yet.
 --
 -- The safety of that rests entirely on one line: the email comes from
 -- auth.users for auth.uid(), never from an argument. A caller cannot name

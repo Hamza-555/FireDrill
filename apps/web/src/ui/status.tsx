@@ -3,7 +3,7 @@
  *
  * The color contract (see index.css): violet is the agent thinking, ember is
  * chaos being injected, amber is a warning, green is good, red is bad. That
- * mapping is why `running` is ember and `auditing` is violet — at a glance you
+ * mapping is why `running` is ember and `auditing` is violet, at a glance you
  * can tell whether FireDrill is currently breaking something or reasoning
  * about it, which is the single most useful thing to know during a demo.
  */
@@ -60,14 +60,14 @@ const APPROVAL: Record<string, Tone> = {
 };
 
 // A create_watchdog IS applied, but into n8n. "Live in SigNoz" would be a
-// claim anyone can disprove by opening SigNoz — and the entire reason this
+// claim anyone can disprove by opening SigNoz, and the entire reason this
 // remediation exists is that SigNoz cannot host it.
 export const OUT_OF_BAND_APPROVAL: Record<string, Tone> = {
   approved: { label: "Creating in n8n", color: "var(--color-accent-hi)", live: true },
   applied: { label: "Live in n8n", color: "var(--color-ok)" },
 };
 
-// Advisory fixes (config_suggestion) have no write path — approving one accepts
+// Advisory fixes (config_suggestion) have no write path, approving one accepts
 // a recommendation for the team to implement in their own code.
 const ADVISORY_APPROVAL: Record<string, Tone> = {
   approved: { label: "Recording", color: "var(--color-accent-hi)", live: true },
@@ -92,7 +92,7 @@ export const STAGE: Record<string, Tone> = {
 
 // ── The five agents ───────────────────────────────────────────────────────
 // The roster itself lives in @firedrill/shared (names, roles, which stages
-// each owns, and whether it calls an LLM) — the agent stamps those ids onto
+// each owns, and whether it calls an LLM), the agent stamps those ids onto
 // event rows, so this file only decides what they look like.
 //
 // Each agent takes the color of the stage it is best known for, which is what
@@ -142,7 +142,7 @@ export function AgentChip({
   );
 }
 
-const UNKNOWN: Tone = { label: "—", color: "var(--color-faint)" };
+const UNKNOWN: Tone = { label: "-", color: "var(--color-faint)" };
 
 // ── The pill ──────────────────────────────────────────────────────────────
 
@@ -174,7 +174,7 @@ function Pill({
           boxShadow: `0 0 8px ${tint(tone.color, 90)}`,
         }}
       />
-      {tone.label === "—" && raw ? raw : tone.label}
+      {tone.label === "-" && raw ? raw : tone.label}
     </span>
   );
 }
@@ -201,7 +201,7 @@ export function SeverityPill({
 
 // `advisory` = a config_suggestion: approving it records a decision, it does not
 // write anything to SigNoz. Labelling those "Live in SigNoz" is a claim the
-// product cannot back — open SigNoz during the demo and the thing isn't there.
+// product cannot back, open SigNoz during the demo and the thing isn't there.
 export function ApprovalPill({
   state,
   size,
@@ -239,7 +239,7 @@ export function stageColor(stage: string | null | undefined): string {
 }
 
 /**
- * "Chaos Agent · Injecting fault" — who is working, then what they are doing.
+ * "Chaos Agent · Injecting fault", who is working, then what they are doing.
  * Falls back to the bare stage label for `score`/`report`, which are
  * deterministic post-processing and have no agent to name.
  */

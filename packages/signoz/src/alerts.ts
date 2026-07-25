@@ -1,9 +1,7 @@
-// SigNoz alerts — READ + WRITE.
+// SigNoz alerts, read and write. createAlertRule is how stage 06 closes an
+// observability gap: it creates the alert that was missing.
 //
-// The write path (createAlertRule) is the 06-remediate differentiator: the
-// agent closes an observability gap by creating the alert that was missing.
-//
-// Endpoints + payload shape validated live against SigNoz Cloud:
+// Endpoints and payload shapes validated live:
 //   GET    /api/v1/rules     -> { status, data: { rules: [...] } }
 //   GET    /api/v1/alerts    -> { status, data: [ ...alertmanager-style... ] }
 //   POST   /api/v1/rules     -> creates a rule (200, returns data.id)
@@ -78,8 +76,8 @@ export async function listActiveAlerts(): Promise<ActiveAlert[]> {
 const DEFAULT_CHANNEL = "firedrill-sink";
 
 // SigNoz refuses to create a rule unless a notification channel exists. We
-// don't need real delivery — the firing state is visible via /api/v1/alerts
-// regardless — so we ensure a webhook channel pointed at a non-routable local
+// don't need real delivery, the firing state is visible via /api/v1/alerts
+// regardless, so we ensure a webhook channel pointed at a non-routable local
 // address (nothing actually leaves the machine). Idempotent.
 export async function ensureNotificationChannel(
   name = DEFAULT_CHANNEL,
@@ -130,13 +128,13 @@ function buildQuery(payload: CreateAlertPayload): {
     case "error_count":
       // Error SPANS, not error logs. hasError is set by every OTel SDK when a
       // span fails, so this works for any instrumented service regardless of
-      // its logging practices — some services log failures at WARN, which the
+      // its logging practices, some services log failures at WARN, which the
       // logs-based alert below can never see. Same signal 04-observe measures.
       //
       // NOTE: the error condition must live in the FILTER, not a countIf()
       // aggregation. POST /api/v1/rules happily STORES countIf(hasError=true),
       // but the rule evaluation engine rejects it ("Invalid function: countif")
-      // and the rule silently never fires — verified live. count() + filter is
+      // and the rule silently never fires, verified live. count() + filter is
       // accepted by both query_range and the evaluator.
       return {
         alertType: "TRACES_BASED_ALERT",
@@ -166,7 +164,7 @@ function buildQuery(payload: CreateAlertPayload): {
         target: payload.threshold,
       };
     case "span_count":
-      // Telemetry VOLUME, paired with operator "<" — the only alert shape that
+      // Telemetry VOLUME, paired with operator "<", the only alert shape that
       // can catch the pipeline itself failing.
       //
       // Every other rule here counts something going wrong. When the collector
@@ -176,7 +174,7 @@ function buildQuery(payload: CreateAlertPayload): {
       // ingestion volume is what notices being blind.
       //
       // service_name "*" (or empty) means pipeline-wide rather than one
-      // service, which is what this alert is usually about — the filter key is
+      // service, which is what this alert is usually about, the filter key is
       // omitted entirely rather than sent empty, which SigNoz rejects.
       return {
         alertType: "TRACES_BASED_ALERT",
@@ -213,7 +211,7 @@ export async function createAlertRule(
 ): Promise<CreatedAlert> {
   // Idempotent by name: SigNoz happily creates rules with duplicate names, and
   // re-applying a remediation (or two drills proposing the same fix) piled up
-  // identical rules in practice. Same name = same intent — return the existing
+  // identical rules in practice. Same name = same intent, return the existing
   // rule instead of minting a twin.
   const existing = (await listAlertRules().catch(() => [])).find(
     (r) => r.name === payload.alert_name,

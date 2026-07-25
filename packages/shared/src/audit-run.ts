@@ -1,4 +1,4 @@
-// audit_runs — the one-click audit orchestration request (migration 0007).
+// audit_runs, the one-click audit orchestration request (migration 0007).
 // Single source of truth for the row shape shared by the agent orchestrator and
 // the web CTA.
 import { z } from "zod";
@@ -34,7 +34,7 @@ export const AuditRun = z.object({
   status: AuditRunStatus,
   stage: z.string().nullable(),
   // The experiment the UI jumps to (the first of the batch). experiment_ids
-  // holds the whole batch — a run executes them one at a time.
+  // holds the whole batch, a run executes them one at a time.
   experiment_id: z.string().uuid().nullable(),
   experiment_ids: z.array(z.string().uuid()).default([]),
   current_index: z.number().int().default(0),

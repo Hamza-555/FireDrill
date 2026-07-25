@@ -36,7 +36,7 @@ export function ExperimentsPage() {
   const { currentOrg } = useOrg();
   const { data: experiments = [], isLoading, error } = useExperiments(currentOrg?.id);
 
-  // Grouping by day turns a flat log into a history you can talk through —
+  // Grouping by day turns a flat log into a history you can talk through
   // "last night it ran fourteen times" is the demo line, and this is where you
   // see it.
   const groups = groupByDay(experiments);
@@ -44,7 +44,7 @@ export function ExperimentsPage() {
   return (
     <Page
       title="Experiments"
-      subtitle="Every chaos experiment the agent designed, injected, and audited — newest first."
+      subtitle="Every chaos experiment the agent designed, injected and audited. Newest first."
     >
       <RunAuditButton />
 
@@ -52,7 +52,7 @@ export function ExperimentsPage() {
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
       {!isLoading && !error && experiments.length === 0 && (
         <Note icon="◉">
-          No experiments yet. Run an audit above — the agent designs them from
+          No experiments yet. Run an audit above and the agent designs them from
           your live topology.
         </Note>
       )}
@@ -81,7 +81,7 @@ export function ExperimentsPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">
-                          {e.service?.name ?? "—"}
+                          {e.service?.name ?? "-"}
                         </span>
                         <Mono>{e.action_type}</Mono>
                       </div>

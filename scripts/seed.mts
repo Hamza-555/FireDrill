@@ -1,4 +1,4 @@
-// Run supabase/seed.sql — demo org, placeholder services, one sample
+// Run supabase/seed.sql, demo org, placeholder services, one sample
 // experiment with a timeline, so the UI is not empty before the agent's first
 // run.
 //

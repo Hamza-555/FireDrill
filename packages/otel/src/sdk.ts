@@ -1,4 +1,4 @@
-// NodeSDK bootstrap — OTLP http exporter -> local SigNoz.
+// NodeSDK bootstrap. OTLP http exporter -> local SigNoz.
 // Every Node app (agent, runner) calls initOtel() first thing at startup,
 // BEFORE importing anything that creates spans.
 import { NodeSDK } from "@opentelemetry/sdk-node";
@@ -16,7 +16,7 @@ export function initOtel(serviceName: string): NodeSDK {
   const endpoint =
     process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "http://localhost:4318";
 
-  // Ingestion key is the WRITE credential — distinct from SIGNOZ_API_KEY,
+  // Ingestion key is the WRITE credential, distinct from SIGNOZ_API_KEY,
   // which packages/signoz uses for the read/alert/dashboard path.
   const ingestionKey = process.env.SIGNOZ_INGESTION_KEY;
   const headers = ingestionKey

@@ -1,5 +1,5 @@
 // withLLMSpan(): wraps every Anthropic SDK call in a span with GenAI semconv.
-// RULE (CLAUDE.md): no raw anthropic.messages.create() anywhere — always via
+// RULE (CLAUDE.md): no raw anthropic.messages.create() anywhere, always via
 // this wrapper. It records gen_ai.* attributes + computed cost, and returns
 // the usage roll-up the caller persists into ai_spend.
 import { trace, SpanStatusCode } from "@opentelemetry/api";

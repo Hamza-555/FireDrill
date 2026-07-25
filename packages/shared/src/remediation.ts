@@ -5,8 +5,8 @@ export const RemediationActionType = z.enum([
   "create_dashboard",
   "config_suggestion",
   // Writes an n8n workflow, not a SigNoz rule. It exists because there is a
-  // failure SigNoz structurally cannot alert on — its own ingestion stopping,
-  // where the query returns no series rather than a low value — so the fix has
+  // failure SigNoz structurally cannot alert on, its own ingestion stopping,
+  // where the query returns no series rather than a low value, so the fix has
   // to run outside the telemetry pipeline. Same approval gate, second target.
   "create_watchdog",
 ]);
@@ -21,7 +21,7 @@ export const ApprovalState = z.enum([
 ]);
 export type ApprovalState = z.infer<typeof ApprovalState>;
 
-// Payload for create_alert — mapped onto the SigNoz alert-rule API in
+// Payload for create_alert, mapped onto the SigNoz alert-rule API in
 // packages/signoz/alerts.ts. Keep provider-agnostic here.
 export const CreateAlertPayload = z.object({
   action: z.literal("create_alert"),
@@ -62,7 +62,7 @@ export const ConfigSuggestionPayload = z.object({
 });
 export type ConfigSuggestionPayload = z.infer<typeof ConfigSuggestionPayload>;
 
-// Payload for create_watchdog — an out-of-band dead-man's switch, created in
+// Payload for create_watchdog, an out-of-band dead-man's switch, created in
 // n8n via packages/n8n. Deliberately tiny: the shape of the workflow is not
 // the model's decision, only whether one is warranted and how tight it should
 // be. Everything the LLM could get wrong here (node wiring, credential
@@ -73,7 +73,7 @@ export const CreateWatchdogPayload = z.object({
   description: z.string(),
   // No .default() on any of these, deliberately. This schema is handed to the
   // model as a tool signature, and `.default()` makes zod's input and output
-  // types diverge — which breaks the `z.ZodType<T>` inference structuredLLM
+  // types diverge, which breaks the `z.ZodType<T>` inference structuredLLM
   // relies on, with an error that reads as two unrelated identical types.
   // Required fields also mean the model states its reasoning explicitly rather
   // than silently inheriting numbers nobody chose.

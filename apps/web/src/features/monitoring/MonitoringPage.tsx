@@ -1,6 +1,6 @@
 // The two systems FireDrill writes into, side by side.
 //
-// SigNoz holds the alert rules. n8n holds the watchdogs — the detectors that
+// SigNoz holds the alert rules. n8n holds the watchdogs, the detectors that
 // exist precisely because SigNoz cannot host them: when ingestion stops, a
 // SigNoz threshold rule has no series to compare and never fires, so the only
 // thing that can notice runs outside the telemetry pipeline.
@@ -71,7 +71,7 @@ export function MonitoringPage() {
   const state = data ?? EMPTY_MONITORING;
   const age = ageMinutes(state.updated_at);
   // The agent writes this every 60s while it runs, so a few minutes of silence
-  // means the agent is down — worth saying, since everything below is then a
+  // means the agent is down, worth saying, since everything below is then a
   // photograph rather than a view.
   const stale = age === null || age > 3;
 
@@ -93,7 +93,7 @@ export function MonitoringPage() {
       {!isLoading && !data && (
         <Note icon="◐">
           Nothing mirrored yet. The agent snapshots SigNoz and n8n about once a
-          minute while it's running — start it and this fills in.
+          minute while it is running. Start it and this fills in.
         </Note>
       )}
 
@@ -139,7 +139,7 @@ export function MonitoringPage() {
 
 function SigNozSection({ signoz }: { signoz: MonitoringState["signoz"] }) {
   const rules = [...signoz.rules].sort((a, b) => {
-    // Firing first — it is the only row anyone is looking for.
+    // Firing first, it is the only row anyone is looking for.
     const af = a.state === "firing" ? 0 : 1;
     const bf = b.state === "firing" ? 0 : 1;
     return af - bf || a.name.localeCompare(b.name);
@@ -150,7 +150,7 @@ function SigNozSection({ signoz }: { signoz: MonitoringState["signoz"] }) {
       <SectionHeading
         title="SigNoz alert rules"
         count={rules.length}
-        hint="Every rule in the account, not just the ones FireDrill created — a drill is only honest if it counts what was already there."
+        hint="Every rule in the account, not only the ones FireDrill created. A drill is only honest if it counts what was already there."
         action={
           signoz.url ? (
             <a
@@ -175,7 +175,7 @@ function SigNozSection({ signoz }: { signoz: MonitoringState["signoz"] }) {
       {signoz.reachable && rules.length === 0 && (
         <Note icon="○">
           No alert rules exist. Every fault FireDrill injects will read as a
-          blind spot — which is accurate, and the point.
+          blind spot, which is accurate.
         </Note>
       )}
 
@@ -219,7 +219,7 @@ function N8nSection({ n8n }: { n8n: MonitoringState["n8n"] }) {
       <SectionHeading
         title="n8n watchdogs"
         count={n8n.workflows.length}
-        hint="Out-of-band detectors. A failed run here is not a bug — it is the watchdog firing."
+        hint="Out-of-band detectors. A failed run here is not a bug, it is the watchdog firing."
         action={
           n8n.url && n8n.configured ? (
             <a
@@ -238,7 +238,7 @@ function N8nSection({ n8n }: { n8n: MonitoringState["n8n"] }) {
         <Note icon="○">
           n8n isn't configured, so the watchdog remediation isn't offered. Set{" "}
           <code className="font-mono">N8N_API_KEY</code> to enable it. Everything
-          else works without it — you just can't close a telemetry blackout,
+          else works without it, but a telemetry blackout cannot be closed,
           because no SigNoz rule can.
         </Note>
       )}
@@ -252,7 +252,7 @@ function N8nSection({ n8n }: { n8n: MonitoringState["n8n"] }) {
       {n8n.reachable && n8n.workflows.length === 0 && (
         <Note icon="○">
           No workflows yet. Run the telemetry-blackout drill and approve the fix
-          it proposes — FireDrill writes the watchdog itself.
+          it proposes, and FireDrill writes the watchdog itself.
         </Note>
       )}
 

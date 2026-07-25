@@ -1,4 +1,4 @@
-// "What can I attack, and with what?" — shared by the one-click audit button
+// "What can I attack, and with what?", shared by the one-click audit button
 // and the schedule editor.
 //
 // Both surfaces ask the same question and must answer it identically: a
@@ -8,7 +8,7 @@
 // because a hook is tidier.
 //
 // Everything derives from the live capability snapshot the agent writes, so
-// the options are what the RUNNER will accept — never a guess from the service
+// the options are what the RUNNER will accept, never a guess from the service
 // list, which includes containers no fault can touch.
 import { useMemo } from "react";
 import {
@@ -67,7 +67,7 @@ export function useChaosSelection(
         value: t.action_type,
         label: t.title,
         hint: targets.length
-          ? `${t.action_type} — ${targets.length} target${targets.length === 1 ? "" : "s"}`
+          ? `${t.action_type} · ${targets.length} target${targets.length === 1 ? "" : "s"}`
           : undefined,
         disabled: targets.length === 0,
         disabledReason: `No selected service supports ${t.action_type}.`,

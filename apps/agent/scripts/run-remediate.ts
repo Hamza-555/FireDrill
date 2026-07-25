@@ -23,7 +23,7 @@ if (!experimentId) {
     .order("created_at", { ascending: false })
     .limit(1);
   if (error) throw error;
-  if (!data?.length) throw new Error("no auditing experiments — run audit first");
+  if (!data?.length) throw new Error("no auditing experiments, run audit first");
   experimentId = data[0].id;
   console.log(`Proposing remediations for: ${experimentId}`);
 }

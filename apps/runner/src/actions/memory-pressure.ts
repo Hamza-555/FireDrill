@@ -1,10 +1,10 @@
-// Chaos action: memory-pressure — shrink the container's memory limit so the
+// Chaos action: memory-pressure, shrink the container's memory limit so the
 // workload runs against a ceiling, then restore it.
 //
 // Like cpu-stress, this induces the *symptom* without needing a stress binary
 // inside a distroless image: the process starts fighting for memory, GC pauses
 // lengthen, allocation slows, and if the limit bites hard enough the kernel
-// OOM-kills it — which is a genuine availability event the restart policy then
+// OOM-kills it, which is a genuine availability event the restart policy then
 // papers over. That "it recovered before anyone noticed" pattern is precisely
 // the blind spot worth auditing.
 //
@@ -42,7 +42,7 @@ export async function memoryPressure(
     target: container.name,
     detail:
       `squeezed ${container.name} memory ${mb(baseline)} -> ${mb(squeezed)} ` +
-      `(${limitPct}%${prevMemory > 0 ? "" : ", no compose limit — assumed 512MB"})`,
+      `(${limitPct}%${prevMemory > 0 ? "" : ", no compose limit, assumed 512MB"})`,
     revert: async () => {
       // Restore exactly what was there. 0 legitimately means "unlimited" here,
       // and unlike CpuQuota, Docker honours 0 for memory as removing the limit.

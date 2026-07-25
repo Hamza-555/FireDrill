@@ -13,7 +13,7 @@ import {
  * Inline dry run.
  *
  * This calls the SAME pure functions the CLI's `playbook <file>` preview and
- * the agent's plan stage call — expandPlaybook / checkGuardrails — so what you
+ * the agent's plan stage call, expandPlaybook / checkGuardrails, so what you
  * see here is what will actually run, not a UI approximation of it. That is the
  * reason those functions are pure and live in packages/shared.
  */
@@ -51,7 +51,7 @@ export function PlaybookPreview({
       runnable,
       blocked: Object.keys(runnable).length
         ? null
-        : "No runnable (service, fault) combination — the planner would have nothing to choose from.",
+        : "No runnable (service, fault) combination, so the planner would have nothing to choose from.",
     };
   }, [playbook, caps]);
 
@@ -85,7 +85,7 @@ export function PlaybookPreview({
       <div className="text-xs text-faint">
         Targets ({view.targets.length}):{" "}
         <span className="text-muted">
-          {view.targets.join(", ") || "—"}
+          {view.targets.join(", ") || "-"}
         </span>
       </div>
 
@@ -137,7 +137,7 @@ export function PlaybookPreview({
 
           {view.expansion.experiments.length === 0 && (
             <p className="rounded-lg border border-dashed border-border-strong p-3 text-xs text-faint">
-              No experiments yet — add a step with at least one runnable target.
+              No experiments yet. Add a step with at least one runnable target.
             </p>
           )}
 

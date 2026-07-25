@@ -1,18 +1,17 @@
-// One-click Audit orchestrator (#6 — the primary CTA).
+// One-click audit orchestrator.
 //
-// Wires the working spine into a single request. The web inserts an audit_runs
-// row (status=requested, optionally carrying a Playbook); the agent server picks
-// it up over Realtime and calls this, which runs recon → plan → then, for EVERY
-// experiment the plan produced, execute → observe → audit → remediate(propose)
-// one at a time — then scores and reports, updating audit_runs as it goes.
+// The web inserts an audit_runs row with status=requested, optionally carrying a
+// Playbook. The agent server picks it up over Realtime and calls this, which
+// runs recon, then plan, then for every planned experiment execute, observe,
+// audit and remediate-propose one at a time, then scores and reports, updating
+// audit_runs as it goes.
 //
-// Sequential by design, not by omission: two concurrent faults make the
-// observation window uninterpretable (you cannot attribute a latency spike to
-// one of two simultaneous injections) and compound blast radius.
+// Sequential by design: two concurrent faults make the observation window
+// uninterpretable, since a latency spike cannot be attributed to one of two
+// simultaneous injections, and they compound blast radius.
 //
-// The stages already write experiment_events, so the web tells the live-timeline
-// story off the first experiment. Applying the proposed fixes stays a separate
-// human step (RemediationsPanel) — this orchestrates through PROPOSE, not apply.
+// This orchestrates through propose, never apply. Applying a fix stays a
+// separate human step in RemediationsPanel.
 import { db, completeExperiment } from "../lib/db";
 import { runRecon } from "./01-recon";
 import { runPlan } from "./02-plan";
@@ -53,14 +52,14 @@ export async function orchestrateAudit(auditRunId: string): Promise<void> {
     console.error(`orchestrateAudit: load run failed: ${error?.message}`);
     return;
   }
-  // Fast path: already handled (or in progress) — don't even attempt the claim.
+  // Fast path: already handled (or in progress), don't even attempt the claim.
   if (run.status !== "requested") return;
 
   // Atomically CLAIM the run. Only the agent whose UPDATE matches status
-  // 'requested' proceeds; a second agent — or a redelivered Realtime event —
+  // 'requested' proceeds; a second agent, or a redelivered Realtime event
   // matches zero rows and bails. The in-memory auditInFlight guard in server.ts
   // only dedupes within one process, so without this, two agents running at once
-  // (a common mistake — two terminals) each run the WHOLE pipeline for one
+  // (a common mistake, two terminals) each run the WHOLE pipeline for one
   // request, producing duplicate experiments, findings, and applied fixes.
   const { data: claimed } = await supabase
     .from("audit_runs")
@@ -70,7 +69,7 @@ export async function orchestrateAudit(auditRunId: string): Promise<void> {
     .select("id")
     .maybeSingle();
   if (!claimed) {
-    console.log(`orchestrateAudit: ${auditRunId} already claimed by another agent — skipping`);
+    console.log(`orchestrateAudit: ${auditRunId} already claimed by another agent, skipping`);
     return;
   }
 
@@ -112,7 +111,7 @@ export async function orchestrateAudit(auditRunId: string): Promise<void> {
     if (!experimentIds.length) {
       throw new Error(
         warnings.length
-          ? `plan produced no runnable experiments — ${warnings.join("; ")}`
+          ? `plan produced no runnable experiments, ${warnings.join("; ")}`
           : "plan produced no runnable experiments",
       );
     }
@@ -137,7 +136,7 @@ export async function orchestrateAudit(auditRunId: string): Promise<void> {
         await runObserve(experimentId, {});
         await stage("audit");
         const auditResult = await runAudit(experimentId);
-        // A clean bill of health produces no findings — and runRemediate on an
+        // A clean bill of health produces no findings, and runRemediate on an
         // empty findings list throws. Nothing to fix means skip, not fail.
         if (shouldRemediate && auditResult.findingIds.length > 0) {
           await stage("remediate");
@@ -152,7 +151,7 @@ export async function orchestrateAudit(auditRunId: string): Promise<void> {
         const message = err instanceof Error ? err.message : String(err);
         failures.push(`experiment ${i + 1}/${experimentIds.length}: ${message}`);
         console.error(`audit run ${auditRunId}: ${message}`);
-        // One bad experiment shouldn't cost the whole drill — the others still
+        // One bad experiment shouldn't cost the whole drill, the others still
         // carry findings. stop_on_failure opts into the stricter behaviour.
         if (stopOnFailure) throw new Error(`stopped after ${message}`);
       }
@@ -165,11 +164,11 @@ export async function orchestrateAudit(auditRunId: string): Promise<void> {
     }
 
     if (failures.length === experimentIds.length) {
-      throw new Error(`every experiment failed — ${failures.join(" | ")}`);
+      throw new Error(`every experiment failed, ${failures.join(" | ")}`);
     }
 
     // Deterministic scoring before the report so the scorecards fill in. Never
-    // fatal — a scoring hiccup shouldn't sink an otherwise-complete audit.
+    // fatal, a scoring hiccup shouldn't sink an otherwise-complete audit.
     await stage("score");
     try {
       await scoreServices(run.org_id);
@@ -190,7 +189,7 @@ export async function orchestrateAudit(auditRunId: string): Promise<void> {
       error: failures.length ? `completed with ${failures.length} failed experiment(s): ${failures.join(" | ")}` : null,
     });
     console.log(
-      `audit run ${auditRunId} completed — ${experimentIds.length} experiment(s), report /r/${report.slug}`,
+      `audit run ${auditRunId} completed, ${experimentIds.length} experiment(s), report /r/${report.slug}`,
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

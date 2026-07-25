@@ -1,15 +1,14 @@
-// Stage 02 — PLAN: the LLM designs chaos experiments against the topology.
+// Stage 02, plan: the LLM designs chaos experiments against the topology.
 //
-// Input: the service catalog + dependency edges 01-recon persisted, plus a
-// live snapshot of per-service load (so the model targets services that
-// actually carry traffic). Output: 1-5 experiments, each with a hypothesis, a
-// whitelisted chaos action, and — critically — an expected_detection: which
-// alert SHOULD fire and how fast. 04-observe later checks reality against that
-// expectation; that gap is the whole product.
+// In: the service catalog and dependency edges stage 01 persisted, plus a live
+// snapshot of per-service load so the model targets services carrying traffic.
+// Out: 1 to 5 experiments, each with a hypothesis, a whitelisted action, and an
+// expected_detection stating which alert should fire and how fast. Stage 04
+// checks reality against that expectation.
 //
-// Persistence: one `experiments` row per planned experiment (status=planned)
-// and one `planned` event on the timeline so the web app shows the plan
-// arriving live over Realtime.
+// Persists one `experiments` row per planned experiment with status=planned, and
+// one `planned` timeline event so the web app shows the plan arrive over
+// Realtime.
 import {
   PlanOutput,
   type PlanOutput as PlanOutputT,
@@ -87,7 +86,7 @@ export async function runPlan(
   if (svcErr) throw new Error(`plan: load services failed: ${svcErr.message}`);
   if (edgeErr) throw new Error(`plan: load edges failed: ${edgeErr.message}`);
   if (!services?.length) {
-    throw new Error("plan: no services in catalog — run recon first");
+    throw new Error("plan: no services in catalog, run recon first");
   }
 
   const discovered = (services as ServiceRow[]).map(
@@ -98,7 +97,7 @@ export async function runPlan(
   );
 
   // What the target system can actually take right now, asked of the runner
-  // rather than read off a hardcoded list — so a stopped container or a flag
+  // rather than read off a hardcoded list, so a stopped container or a flag
   // the demo no longer ships simply stops being offered. Scoped to what recon
   // discovered once here at the boundary: capability speaks Docker's names,
   // everything downstream speaks trace names and needs a services row to hang
@@ -141,7 +140,7 @@ export async function runPlan(
           expected_detection: e.expected_detection,
           blast_radius: `Playbook step "${e.step_name}".`,
         })),
-        reasoning: `Deterministic expansion of playbook "${playbook.metadata.name}" — no LLM.`,
+        reasoning: `Deterministic expansion of playbook "${playbook.metadata.name}", no LLM.`,
       },
       experimentIds,
       usage: ZERO_USAGE,
@@ -158,7 +157,7 @@ export async function runPlan(
   });
 
   // What monitoring ALREADY exists. Without this the planner invents a fresh
-  // expected_alert_name every run — a name that by definition does not exist,
+  // expected_alert_name every run, a name that by definition does not exist,
   // so the drill reports a blind spot, remediation creates that rule, and the
   // next run invents a different name and reports a blind spot again. Observed
   // live: three rules on `ad` ("ad-error-rate-high", "ad service error rate
@@ -166,12 +165,12 @@ export async function runPlan(
   // the planner the real inventory is what lets an AI-planned drill converge
   // the way an explicit playbook already does.
   const existingAlerts = await listAlertRules().catch((err) => {
-    console.warn(`plan: could not list alert rules (${err.message}) — the planner will name expectations blind`);
+    console.warn(`plan: could not list alert rules (${err.message}), the planner will name expectations blind`);
     return [];
   });
 
   // The capability map: which services can take which fault. This is the
-  // Experiment Library intersected with REALITY — asked of the runner rather
+  // Experiment Library intersected with REALITY, asked of the runner rather
   // than read off a hardcoded list, so a stopped container or a flag the demo
   // no longer ships simply stops being offered. The planner may only choose
   // from it, and we enforce that deterministically after the call.
@@ -183,7 +182,7 @@ export async function runPlan(
     : caps.containers;
   if (playbook && !allowedServices.length) {
     throw new Error(
-      "plan: playbook targets matched no discovered services — nothing to attack",
+      "plan: playbook targets matched no discovered services, nothing to attack",
     );
   }
   const allowedActions: ActionType[] = playbook?.spec.plan.actions.length
@@ -222,19 +221,19 @@ export async function runPlan(
     maxTokens: 2560,
   });
 
-  // Plan designs many experiments in one call — an org-level cost, not tied to
+  // Plan designs many experiments in one call, an org-level cost, not tied to
   // a single experiment.
   await persistSpend(orgId, "02-plan", usage, null, auditRunId);
 
   // Map planned experiments onto real service rows and persist. A hallucinated
-  // service name — or one outside the playbook's targets — is dropped loudly
+  // service name, or one outside the playbook's targets, is dropped loudly
   // rather than written: the model constrains, the code enforces.
   const experimentIds: string[] = [];
 
   for (const exp of plan.experiments.slice(0, maxExperiments)) {
     const service = byName.get(exp.service_name);
     if (!service) {
-      const m = `model targeted unknown service "${exp.service_name}" — skipped`;
+      const m = `model targeted unknown service "${exp.service_name}", skipped`;
       console.warn(`plan: ${m}`);
       warnings.push(m);
       continue;
@@ -244,7 +243,7 @@ export async function runPlan(
     // faults, a hallucinated (service, action) pair is dropped rather than
     // dispatched to the runner, which would reject it anyway.
     if (!isSupported(exp.action_type, exp.service_name, caps)) {
-      const m = `"${exp.action_type}" not supported on "${exp.service_name}" — skipped`;
+      const m = `"${exp.action_type}" not supported on "${exp.service_name}", skipped`;
       console.warn(`plan: ${m}`);
       warnings.push(m);
       continue;
@@ -254,13 +253,13 @@ export async function runPlan(
     // only shown allowed pairs; this makes ignoring that impossible, not just
     // unlikely.
     if (!allowedServices.includes(exp.service_name)) {
-      const m = `"${exp.service_name}" is outside the selected services — skipped`;
+      const m = `"${exp.service_name}" is outside the selected services, skipped`;
       console.warn(`plan: ${m}`);
       warnings.push(m);
       continue;
     }
     if (allowedActions.length && !allowedActions.includes(exp.action_type)) {
-      const m = `"${exp.action_type}" is outside the selected fault types — skipped`;
+      const m = `"${exp.action_type}" is outside the selected fault types, skipped`;
       console.warn(`plan: ${m}`);
       warnings.push(m);
       continue;
@@ -344,7 +343,7 @@ const systemPrompt = (maxExperiments: number) => `You are FireDrill, a chaos
 engineer that red-teams a distributed system to find resilience gaps AND gaps in
 its observability.
 
-You SELECT experiments from a fixed library of vetted fault types — you do not
+You SELECT experiments from a fixed library of vetted fault types, you do not
 invent new ones. Rules you must follow:
 
 - Choose only (service, fault) pairs listed under "Available experiments" in the
@@ -356,12 +355,12 @@ invent new ones. Rules you must follow:
 - For EACH experiment, state expected_detection: should an alert fire, which
   alert name would you expect, the max acceptable time-to-detect in seconds,
   and which signals (traces/logs/metrics) should reveal the fault. This is a
-  hypothesis about the monitoring, and it is the most important field — we are
+  hypothesis about the monitoring, and it is the most important field, we are
   auditing whether the system would actually notice this failure. Use the
   library entry's expected signals and alert as your starting point.
 - expected_alert_name MUST come from the "Alert rules already configured" list
   whenever one of those rules plausibly covers the service and fault you chose
-  — copy that name EXACTLY. Do not invent a new name for coverage that already
+, copy that name EXACTLY. Do not invent a new name for coverage that already
   exists: a name nobody configured can never fire, so the drill would report a
   blind spot that is really just a naming mismatch. Only when nothing in the
   list covers the pair, invent a name in the form <service>-error-count-high
@@ -389,19 +388,19 @@ function buildLibrarySection(
     const targets = capabilities[t.action_type] ?? [];
     if (!targets.length) return null;
     return [
-      `### ${t.action_type} — ${t.title}`,
+      `### ${t.action_type}: ${t.title}`,
       t.description,
       `- runnable targets: ${targets.join(", ")}`,
       `- default params: ${JSON.stringify(t.default_params)}`,
       `- expected signals: ${t.expected_signals.join("/")}`,
       // Where the fault is actually visible. Without this the planner writes
       // hypotheses about the target's own error rate for faults that make the
-      // target stop emitting entirely — an expectation nothing can satisfy.
+      // target stop emitting entirely, an expectation nothing can satisfy.
       `- signal lands on: ${t.signal_lands_on}${
         t.signal_lands_on === "callers"
-          ? " (the target goes QUIET — do not expect its own error rate to move)"
+          ? " (the target goes QUIET, do not expect its own error rate to move)"
           : t.signal_lands_on === "pipeline"
-            ? " (NO service is affected — every service stays healthy and stops reporting at once. Do not expect any per-service alert; the only thing that can fire watches ingestion volume across the whole system)"
+            ? " (NO service is affected, every service stays healthy and stops reporting at once. Do not expect any per-service alert; the only thing that can fire watches ingestion volume across the whole system)"
             : ""
       }`,
       `- good alert: ${t.expected_alert}`,
@@ -450,7 +449,7 @@ function buildUserPrompt(
 
   const alertLines = existingAlertNames.length
     ? existingAlertNames.map((n) => `- ${n}`).join("\n")
-    : "- (none configured — every fault here is currently unmonitored)";
+    : "- (none configured, every fault here is currently unmonitored)";
 
   return `Target system topology (discovered from traces).
 ${focusLine}

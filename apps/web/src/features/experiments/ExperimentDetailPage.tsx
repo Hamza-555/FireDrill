@@ -38,7 +38,7 @@ interface ExperimentHeader {
 const LIVE_STATUSES = new Set(["planned", "running", "observing", "auditing"]);
 
 export function ExperimentDetailPage() {
-  // strict:false — this route sits under a pathless layout route.
+  // strict:false, this route sits under a pathless layout route.
   const { experimentId } = useParams({ strict: false });
   const id = experimentId as string;
 
@@ -126,7 +126,7 @@ function TimelineRow({ event }: { event: TimelineEvent }) {
   const meta = eventMeta(event.type);
   const summary = summarizeEvent(event.type, event.body);
   // Every line of the story has an author. Where that author is one of the five
-  // agents, name it — a run then reads as a hand-off between specialists rather
+  // agents, name it, a run then reads as a hand-off between specialists rather
   // than as one anonymous process. Where it is a person (approval), show who,
   // because the human gate is a feature and not an implementation detail.
   const agent = agentForEvent(event.actor, event.type);
@@ -151,7 +151,7 @@ function TimelineRow({ event }: { event: TimelineEvent }) {
         </div>
 
         {meta.emphasis ? (
-          // The blind-spot moment (and its resolution) get a callout — this is
+          // The blind-spot moment (and its resolution) get a callout, this is
           // the sentence the whole product is built to produce.
           <p
             className="mt-2 rounded-lg border px-3 py-2 text-sm"
@@ -193,7 +193,7 @@ function Node({ color, glyph }: { color: string; glyph: string }) {
 /** Trailing "still working" node, so an in-flight run never looks stalled. */
 // What happens next, given what happened last. A run takes minutes, and "the
 // agent is still working…" for four of them reads as a hang; naming the agent
-// that has the baton — and what it is doing — makes the wait legible.
+// that has the baton, and what it is doing, makes the wait legible.
 const NEXT_UP: Record<string, { agent: AgentIdT; doing: string } | undefined> = {
   planned: { agent: "chaos", doing: "injecting the fault" },
   injected: { agent: "auditor", doing: "watching for impact" },
@@ -236,21 +236,20 @@ function PendingRow({ lastType }: { lastType?: string }) {
   );
 }
 
-// Loads the existing events, then appends new ones over Realtime. Dedupes by id
-// so a refetch and the live INSERT for the same row don't double.
+// Loads existing events, then appends new ones over Realtime, deduped by id so a
+// refetch and the live INSERT for one row do not double.
 //
-// Realtime is treated as an accelerator, never as the source of truth. A
-// fetch-once-then-append-forever timeline silently loses every event written
-// while the socket was down — and it never recovers, because nothing refetches.
-// Observed live: a run dropped impact_observed, alert_fired AND audit from the
-// view while all three sat in the database, so a detected fault rendered as if
-// the agent had gone straight from injecting to proposing fixes. On the demo
-// centerpiece that is unacceptable, so we reconcile against the database:
-//   - on every SUBSCRIBED (the initial one AND every reconnect — this is the
-//     one that closes the dropped-socket hole),
+// Realtime is an accelerator, not the source of truth. A fetch-once-then-append
+// timeline loses every event written while the socket was down and never
+// recovers, because nothing refetches. Observed live: a run dropped
+// impact_observed, alert_fired and audit from the view while all three sat in
+// the database, so a detected fault rendered as if the agent had gone straight
+// from injecting to proposing. So the timeline reconciles against the database:
+//   - on every SUBSCRIBED, initial and reconnect, which closes the dropped
+//     socket hole,
 //   - when the tab regains focus,
-//   - and on a slow timer until the run signs off with `completed`, which
-//     covers a socket that stays open but silently drops a message.
+//   - on a slow timer until the run reports `completed`, covering a socket that
+//     stays open but drops a message.
 function useLiveTimeline(experimentId: string): TimelineEvent[] {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
 

@@ -13,7 +13,7 @@ const { db } = await import("../src/lib/db");
 const { runObserve } = await import("../src/pipeline/04-observe");
 
 const supabase = db();
-// Only real CLI args — argv[0]/[1] are node + this script path, and the script
+// Only real CLI args, argv[0]/[1] are node + this script path, and the script
 // path ("…run-observe.ts") also has a hyphen and length > 20, which the old
 // heuristic mistook for an experiment id. Match a proper UUID instead.
 const args = process.argv.slice(2);
@@ -29,7 +29,7 @@ if (!experimentId) {
     .order("created_at", { ascending: false })
     .limit(1);
   if (error) throw error;
-  if (!data?.length) throw new Error("no running/observing experiments — run execute first");
+  if (!data?.length) throw new Error("no running/observing experiments, run execute first");
   experimentId = data[0].id;
   console.log(`Observing most recent experiment: ${experimentId}`);
 }
@@ -43,5 +43,5 @@ console.log(`  error rate:  ${(i.error_rate_before * 100).toFixed(1)}% -> ${(i.e
 console.log(`  p99 latency: ${i.p99_latency_ms_before.toFixed(0)}ms -> ${i.p99_latency_ms_during.toFixed(0)}ms`);
 console.log(`  error logs during: ${i.error_log_count_during}`);
 console.log(`=== detection`);
-console.log(`  alert fired: ${d.alert_fired ? `YES (${d.alert_name}, ${d.time_to_detect_s}s)` : "NO — blind spot"}`);
+console.log(`  alert fired: ${d.alert_fired ? `YES (${d.alert_name}, ${d.time_to_detect_s}s)` : "NO, blind spot"}`);
 console.log(`  matched expected alert: ${d.matched_expected_alert}`);

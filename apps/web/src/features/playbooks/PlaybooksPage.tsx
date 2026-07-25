@@ -154,7 +154,7 @@ export function PlaybooksPage() {
   function openSaved(row: SavedPlaybook) {
     const parsed = Playbook.safeParse(row.spec);
     if (!parsed.success) {
-      setError(`"${row.name}" failed validation — it may predate a schema change.`);
+      setError(`"${row.name}" failed validation. It may predate a schema change.`);
       return;
     }
     setDraft(parsed.data);
@@ -167,9 +167,9 @@ export function PlaybooksPage() {
     setError(null);
 
     // Empty input parses to null, which zod reports as
-    // "(root): Expected object, received null" — technically true and useless.
+    // "(root): Expected object, received null", technically true and useless.
     if (!importText.trim()) {
-      setError("Paste a playbook first — the box is empty.");
+      setError("Paste a playbook first. The box is empty.");
       return;
     }
 
@@ -184,7 +184,7 @@ export function PlaybooksPage() {
       const parsed = Playbook.safeParse(raw);
       if (!parsed.success) {
         setError(
-          "Invalid playbook — " +
+          "Invalid playbook: " +
             parsed.error.issues
               .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
               .join("; "),
@@ -197,7 +197,7 @@ export function PlaybooksPage() {
       setImportText("");
       setNote("Imported. Review the dry run before saving or running.");
     } catch (err) {
-      setError(`Not valid YAML — ${err instanceof Error ? err.message : String(err)}`);
+      setError(`Not valid YAML: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
@@ -232,8 +232,8 @@ export function PlaybooksPage() {
     setEditingId(data.id as string);
     setNote(
       wasUpdate
-        ? `Updated “${draft.metadata.name}” — find it under Playbooks.`
-        : `Saved “${draft.metadata.name}” — find it under Playbooks.`,
+        ? `Updated “${draft.metadata.name}”. Find it under Playbooks.`
+        : `Saved “${draft.metadata.name}”. Find it under Playbooks.`,
     );
     void queryClient.invalidateQueries({ queryKey: ["playbooks", currentOrg.id] });
   }
@@ -300,7 +300,7 @@ export function PlaybooksPage() {
         {importOpen && (
           <Card className="space-y-3">
             <p className="text-xs text-faint">
-              Paste a playbook — the same format the CLI reads from{" "}
+              Paste a playbook, in the same format the CLI reads from{" "}
               <code className="font-mono">playbooks/*.yaml</code>.
             </p>
             <TextArea
@@ -386,7 +386,7 @@ export function PlaybooksPage() {
   return (
     <Page
       title={editingId ? "Edit playbook" : "New playbook"}
-      subtitle="Everything on the right is a real dry run — the same expansion the agent uses, so the preview cannot drift from what actually runs."
+      subtitle="Everything on the right is a real dry run, using the same expansion the agent uses, so the preview cannot drift from what runs."
       wide
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -435,7 +435,7 @@ export function PlaybooksPage() {
         <Note>
           <span className="text-accent-hi">{stageWithAgent(stage)}</span>
           {progress
-            ? ` — experiment ${progress.index} of ${progress.total}.`
+            ? `, experiment ${progress.index} of ${progress.total}.`
             : "."}{" "}
           The agent must be running to pick this up. Jumping to the live timeline
           as soon as the plan lands…
@@ -443,7 +443,7 @@ export function PlaybooksPage() {
       )}
       {willOverwrite && !running && (
         <div className="rounded-xl border border-warn/30 bg-warn/8 p-4 text-sm text-warn">
-          A playbook named “{draft.metadata.name}” already exists — saving will
+          A playbook named “{draft.metadata.name}” already exists. Saving will
           overwrite it. Rename it below to keep both.
         </div>
       )}
@@ -481,7 +481,7 @@ export function PlaybooksPage() {
             title="Planning"
             description={
               explicit
-                ? "Explicit: you list the steps. Deterministic — same experiments every run."
+                ? "Explicit: you list the steps. Deterministic, so the same experiments run every time."
                 : "AI: the planner designs the steps, confined to your targets and fault types."
             }
           >
@@ -614,7 +614,7 @@ export function PlaybooksPage() {
 
           <Section
             title="Execution & safety"
-            description="Experiments always run one at a time — concurrent faults make the observation window uninterpretable."
+            description="Experiments always run one at a time. Concurrent faults make the observation window uninterpretable."
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Cooldown between experiments" hint="Lets one fault's tail drain.">
@@ -651,7 +651,7 @@ export function PlaybooksPage() {
                   patchSpec({ execution: { ...draft.spec.execution, stop_on_failure } })
                 }
                 label="Stop the drill if an experiment fails to inject"
-                hint="Off by default — a runner hiccup shouldn't cost you the rest of the run."
+                hint="Off by default, so a runner hiccup does not cost you the rest of the run."
               />
             </div>
           </Section>

@@ -1,21 +1,15 @@
 import { z } from "zod";
 
-// ── Chaos actions (runner whitelist — keep in sync with apps/runner) ──
+// Chaos actions. The runner whitelist, kept in sync with apps/runner.
 //
-// Two families, and the difference decides what can be tested:
+//   app-level (latency, errors) run through the demo's own flagd flags, so they
+//   work only on services the app wrote a failure flag for.
+//   container-level (the rest) act on Docker, so they work on any container in
+//   the target project and keep working when the app changes.
 //
-//   APP-LEVEL (latency, errors) run through the demo's own flagd flags, so they
-//   only work on services the app wrote a failure flag for. High fidelity where
-//   available, unavailable everywhere else.
-//
-//   CONTAINER-LEVEL (the rest) act on Docker itself, so they work on ANY
-//   container in the target project and keep working when the app changes.
-//   These are what make the whole service catalog testable rather than the six
-//   services that happen to be flagged.
-//
-// Never hardcode which services support what — ask the runner. It reports live
-// capability (running containers + flags actually present in the flag file);
-// see resolveTargets() in library.ts.
+// Never hardcode which services support what. The runner reports live capability
+// from running containers and flags present in the flag file; see
+// resolveTargets() in library.ts.
 export const ActionType = z.enum([
   "latency",
   "errors",
@@ -39,7 +33,7 @@ export const ActionParams = z.object({
   // cpu-stress
   cpu_load_pct: z.number().int().min(10).max(100).optional(),
   // memory-pressure: squeeze to this % of the container's current limit.
-  // 25 leaves a quarter of it — enough to force GC pressure, and low enough to
+  // 25 leaves a quarter of it, enough to force GC pressure, and low enough to
   // risk a real OOM kill, which is the point.
   memory_limit_pct: z.number().int().min(5).max(90).optional(),
 });
@@ -130,7 +124,7 @@ export type PlanOutput = z.infer<typeof PlanOutput>;
 // simply stops emitting: the target shows requests falling to zero and zero
 // errors, which reads as "no impact". The failure surfaces one hop up, where
 // callers get connection errors. Recording callers is what makes those faults
-// auditable at all — and it is where the alert that should catch them belongs.
+// auditable at all, and it is where the alert that should catch them belongs.
 export const CallerImpact = z.object({
   service: z.string(),
   request_count_before: z.number().int().default(0),
@@ -144,7 +138,7 @@ export const CallerImpact = z.object({
 });
 export type CallerImpact = z.infer<typeof CallerImpact>;
 
-// ── Facts recorded by 04-observe (no LLM judgment — facts only) ───
+// ── Facts recorded by 04-observe (no LLM judgment, facts only) ───
 export const ObservationFacts = z.object({
   experiment_id: z.string().uuid(),
   window_start: z.string().datetime({ offset: true }),
@@ -171,7 +165,7 @@ export const ObservationFacts = z.object({
     // context. It exists for the one fault where it is the ONLY signal: take
     // the collector down and the application keeps serving users perfectly
     // while every service goes silent at once. There is nothing wrong to
-    // measure — the measuring is what broke — so per-service impact reads as
+    // measure, the measuring is what broke, so per-service impact reads as
     // "nothing happened" and only the total gives it away.
     //
     // Free to collect: 04-observe already queries trace stats unfiltered for
@@ -189,7 +183,7 @@ export const ObservationFacts = z.object({
     matched_expected_alert: z.boolean(),
     // Does the EXPECTED rule exist in SigNoz at all? Distinguishes "missing
     // coverage" (create the alert) from "broken coverage" (the rule exists but
-    // its condition cannot see this fault — proposing it again is useless).
+    // its condition cannot see this fault, proposing it again is useless).
     // null = no expected alert named, or existence could not be determined.
     expected_alert_exists: z.boolean().nullable().default(null),
   }),

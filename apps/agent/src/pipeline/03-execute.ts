@@ -1,4 +1,4 @@
-// Stage 03 — EXECUTE: dispatch one planned experiment to the chaos runner.
+// Stage 03. EXECUTE: dispatch one planned experiment to the chaos runner.
 //
 // The agent never touches Docker itself; it asks the runner (authed by shared
 // secret) to inject the fault, then records the injection on the timeline. The
@@ -32,7 +32,7 @@ export async function runExecute(
     );
   }
 
-  // 127.0.0.1, not localhost — on Windows the latter resolves to IPv6 ::1 first
+  // 127.0.0.1, not localhost, on Windows the latter resolves to IPv6 ::1 first
   // and can miss an IPv4-bound runner.
   const runnerUrl = process.env.RUNNER_URL ?? "http://127.0.0.1:4100";
   const secret = process.env.RUNNER_SHARED_SECRET;
@@ -62,7 +62,7 @@ export async function runExecute(
     });
 
   // A connection-level failure ("fetch failed") usually means the runner isn't
-  // up, but can also be a transient blip under load — retry the CONNECTION a few
+  // up, but can also be a transient blip under load, retry the CONNECTION a few
   // times with backoff. An HTTP error response is a real rejection: don't retry.
   let res: Response | undefined;
   let connectErr = "";
@@ -79,7 +79,7 @@ export async function runExecute(
   try {
     if (!res) {
       throw new Error(
-        `runner unreachable at ${runnerUrl} (${connectErr}) — is it running? ` +
+        `runner unreachable at ${runnerUrl} (${connectErr}), is it running? ` +
           `Start it: pnpm --filter @firedrill/runner start`,
       );
     }

@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 
 /**
  * The shared visual vocabulary. Every page composes from here so a "card" or a
- * "primary button" means one thing across the app — previously each page
+ * "primary button" means one thing across the app, previously each page
  * re-declared its own `rounded-lg border p-4` and its own Note component, so
  * they drifted apart by a pixel at a time.
  *
@@ -24,7 +24,7 @@ export function Card({
   className?: string;
   /** Lifts and picks up a violet edge on hover. Use for anything clickable. */
   interactive?: boolean;
-  /** Persistent accent ring — for the one card that is currently the subject. */
+  /** Persistent accent ring, for the one card that is currently the subject. */
   glow?: boolean;
   padded?: boolean;
 }) {
@@ -47,7 +47,7 @@ export function Card({
   );
 }
 
-/** Section heading — small, quiet, with an optional count and trailing action. */
+/** Section heading, small, quiet, with an optional count and trailing action. */
 export function SectionHeading({
   title,
   hint,
@@ -211,7 +211,7 @@ export function Chip({
   );
 }
 
-/** Monospace token — action types, metric names, container names. */
+/** Monospace token, action types, metric names, container names. */
 export function Mono({ children }: { children: ReactNode }) {
   return (
     <code className="rounded bg-elevated px-1.5 py-0.5 font-mono text-xs text-muted">
@@ -258,8 +258,8 @@ export function Note({
 // ── Score ─────────────────────────────────────────────────────────────────
 
 /**
- * A 0–100 score as a number plus a proportional bar. The bar is what makes a
- * column of scores scannable — 46 and 90 look similar as digits and obviously
+ * A 0-100 score as a number plus a proportional bar. The bar is what makes a
+ * column of scores scannable, 46 and 90 look similar as digits and obviously
  * different as bars.
  */
 export function ScoreBar({
@@ -270,7 +270,7 @@ export function ScoreBar({
   width?: string;
 }) {
   if (value === null) {
-    return <span className="text-sm text-faint">—</span>;
+    return <span className="text-sm text-faint">-</span>;
   }
   const tone =
     value >= 80

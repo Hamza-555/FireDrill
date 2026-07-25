@@ -1,4 +1,4 @@
-// Manual trigger for stage 02-plan. Makes a live LLM call — costs tokens.
+// Manual trigger for stage 02-plan. Makes a live LLM call, costs tokens.
 //
 //   pnpm --filter @firedrill/agent plan
 //
@@ -17,7 +17,7 @@ const supabase = db();
 const { data: orgs, error } = await supabase.from("orgs").select("id, name");
 if (error) throw error;
 const org = orgs?.[0];
-if (!org) throw new Error("no org found — is the seed applied?");
+if (!org) throw new Error("no org found, is the seed applied?");
 
 console.log(`Planning experiments for "${org.name}"…\n`);
 const { plan, experimentIds, usage } = await runPlan(org.id, { windowMinutes: 30 });
@@ -26,7 +26,7 @@ console.log(`reasoning: ${plan.reasoning}\n`);
 console.log(`=== ${plan.experiments.length} experiments designed:`);
 plan.experiments.forEach((e, i) => {
   const d = e.expected_detection;
-  console.log(`\n[${i + 1}] ${e.service_name} — ${e.action_type}`);
+  console.log(`\n[${i + 1}] ${e.service_name}, ${e.action_type}`);
   console.log(`    hypothesis: ${e.hypothesis}`);
   console.log(`    params: ${JSON.stringify(e.params)}`);
   console.log(

@@ -8,7 +8,7 @@ import { Markdown } from "./markdown";
  * Public, unauthenticated report view (/r/$slug).
  *
  * Rendered outside AppLayout so it never hits the auth gate. Reads a report by
- * share_slug — allowed by the "reports: public read" RLS policy (migration
+ * share_slug, allowed by the "reports: public read" RLS policy (migration
  * 0006): the slug is an unguessable capability, so anyone holding the link can
  * read that one report and nothing else.
  */
@@ -34,7 +34,7 @@ function useReport(slug: string | undefined) {
 }
 
 export function PublicReportPage() {
-  // strict:false — this route hangs off a PATHLESS layout route, so its
+  // strict:false, this route hangs off a PATHLESS layout route, so its
   // generated id is not the literal "/r/$slug" and a `from` lookup throws.
   const { slug } = useParams({ strict: false });
   const { data, isLoading, error } = useReport(slug);

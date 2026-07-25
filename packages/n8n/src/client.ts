@@ -1,14 +1,12 @@
-// Single HTTP entry point for ALL n8n access, mirroring packages/signoz.
+// Single HTTP entry point for all n8n access, mirroring packages/signoz.
 //
-// n8n is FireDrill's SECOND write target, and it exists for one reason: there
-// is a class of observability failure that no SigNoz rule can catch, because
-// SigNoz rules evaluate over ingested data and the failure IS the ingestion
-// stopping. Measured against this install — a span-volume rule with operator
-// "<" stayed inactive through a 3.5-minute total collector outage, with and
-// without alertOnAbsent, because the query returns no series rather than a low
-// value. The only honest fix for that is a watchdog living OUTSIDE the
-// telemetry pipeline, and n8n is exactly that: a scheduler that does not
-// depend on the thing that died.
+// n8n is the second write target. No SigNoz rule can catch a failure that IS the
+// ingestion stopping, because SigNoz rules evaluate over ingested data. Measured
+// on this install: a span-volume rule with operator "<" stayed inactive through
+// a 3.5-minute total collector outage, with and without alertOnAbsent, because
+// the query returns no series rather than a low value. A watchdog therefore has
+// to run outside the telemetry pipeline, on a scheduler that does not depend on
+// what died.
 //
 // The API key is created in the n8n UI: Settings > n8n API > Create an API key.
 
@@ -34,7 +32,7 @@ function apiKey(): string {
   const key = process.env.N8N_API_KEY;
   if (!key) {
     throw new Error(
-      "N8N_API_KEY is not set — create one in the n8n UI under " +
+      "N8N_API_KEY is not set, create one in the n8n UI under " +
         "Settings > n8n API, then add it to .env.",
     );
   }

@@ -99,7 +99,7 @@ export function RemediationsPanel({ experimentId }: { experimentId: string }) {
         title="Proposed fixes"
         hint={
           awaiting
-            ? "Approve and the agent writes it — into SigNoz, or into n8n when the gap is one SigNoz cannot cover."
+            ? "Approve and the agent writes it into SigNoz, or into n8n when the gap is one SigNoz cannot cover."
             : "Everything proposed for this experiment has been decided."
         }
         count={rems.length}
@@ -118,7 +118,7 @@ export function RemediationsPanel({ experimentId }: { experimentId: string }) {
       </div>
       {!canApprove && (
         <p className="text-xs text-faint">
-          You're a <code>viewer</code> — approving a fix requires the operator or
+          You're a <code>viewer</code>. Approving a fix requires the operator or
           admin role.
         </p>
       )}
@@ -141,11 +141,11 @@ function RemediationCard({
 }) {
   const isPending = rem.approval_state === "pending";
   const inFlight = rem.approval_state === "approved"; // approved, awaiting agent
-  // A config_suggestion is a recommendation for the team's own code — there is
+  // A config_suggestion is a recommendation for the team's own code, there is
   // no SigNoz write behind it, so it must not borrow the language of one.
   const advisory = rem.action_type === "config_suggestion";
   // A watchdog IS a real write, but into n8n, not SigNoz. Saying "Live in
-  // SigNoz" would be a claim you can disprove by opening SigNoz — and the
+  // SigNoz" would be a claim you can disprove by opening SigNoz, and the
   // whole point of this fix is that SigNoz structurally cannot host it.
   const outOfBand = rem.action_type === "create_watchdog";
 
@@ -197,10 +197,10 @@ function RemediationCard({
         <div className="mt-3 flex items-center gap-2 border-t border-border pt-3 text-xs text-accent-hi">
           <Spinner />
           {advisory
-            ? "Approved — recording the decision…"
+            ? "Approved, recording the decision…"
             : outOfBand
-              ? "Approved — the agent is creating the watchdog in n8n…"
-              : "Approved — the agent is writing this into SigNoz…"}
+              ? "Approved, the agent is creating the watchdog in n8n…"
+              : "Approved, the agent is writing this into SigNoz…"}
         </div>
       )}
     </Card>
@@ -213,11 +213,11 @@ function ResultLine({ rem }: { rem: RemediationRow }) {
     if (rem.action_type === "create_watchdog") {
       return (
         <p className="mt-2 text-xs text-ok">
-          {res.active === false ? "Created (inactive) in n8n" : "Live in n8n"} —
+          {res.active === false ? "Created (inactive) in n8n" : "Live in n8n"}:
           watching SigNoz from outside the telemetry pipeline
           {res.url ? (
             <>
-              {" — "}
+              {", "}
               <a
                 href={String(res.url)}
                 target="_blank"
@@ -234,7 +234,7 @@ function ResultLine({ rem }: { rem: RemediationRow }) {
     if (res.url) {
       return (
         <p className="mt-2 text-xs text-ok">
-          Created in SigNoz —{" "}
+          Created in SigNoz:{" "}
           <a
             href={String(res.url)}
             target="_blank"
@@ -251,7 +251,7 @@ function ResultLine({ rem }: { rem: RemediationRow }) {
     if (rem.action_type === "config_suggestion") {
       return (
         <p className="mt-2 text-xs text-faint">
-          Accepted as a recommendation — no SigNoz change; this one is for your
+          Accepted as a recommendation. No SigNoz change; this one is for your
           codebase.
         </p>
       );
@@ -259,7 +259,7 @@ function ResultLine({ rem }: { rem: RemediationRow }) {
     const label = res.alert_name ?? res.dashboard_title ?? "applied";
     return (
       <p className="mt-2 text-xs text-ok">
-        Created in SigNoz — {String(label)}
+        Created in SigNoz: {String(label)}
       </p>
     );
   }
@@ -279,15 +279,15 @@ function summarizePayload(
   const p = payload as Record<string, any>;
   switch (actionType) {
     case "create_alert":
-      return `Alert "${p.alert_name}" — fire when ${p.metric} ${p.operator} ${p.threshold} on ${p.service_name}`;
+      return `Alert "${p.alert_name}": fire when ${p.metric} ${p.operator} ${p.threshold} on ${p.service_name}`;
     case "create_dashboard": {
       const n = Array.isArray(p.panels) ? p.panels.length : 0;
-      return `Dashboard "${p.dashboard_title}" — ${n} panel${n === 1 ? "" : "s"} for ${p.service_name}`;
+      return `Dashboard "${p.dashboard_title}": ${n} panel${n === 1 ? "" : "s"} for ${p.service_name}`;
     }
     case "config_suggestion":
       return p.title ?? "Configuration suggestion";
     case "create_watchdog":
-      return `Watchdog "${p.watchdog_name}" in n8n — check every ${p.every_minutes}m that at least ${p.min_spans} span(s) arrived in the last ${p.lookback_minutes}m`;
+      return `Watchdog "${p.watchdog_name}" in n8n: check every ${p.every_minutes}m that at least ${p.min_spans} span(s) arrived in the last ${p.lookback_minutes}m`;
     default:
       return actionType;
   }

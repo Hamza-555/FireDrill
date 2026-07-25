@@ -41,7 +41,7 @@ function useFindings(orgId: string | undefined) {
       const svcByExp = new Map<string, string>();
       for (const e of exps ?? []) {
         const svc = (e as any).service as { name: string } | null;
-        svcByExp.set((e as any).id, svc?.name ?? "—");
+        svcByExp.set((e as any).id, svc?.name ?? "-");
       }
       const ids = [...svcByExp.keys()];
       if (!ids.length) return [];
@@ -55,7 +55,7 @@ function useFindings(orgId: string | undefined) {
       return (data ?? [])
         .map((f) => ({
           ...(f as any),
-          service_name: svcByExp.get((f as any).experiment_id) ?? "—",
+          service_name: svcByExp.get((f as any).experiment_id) ?? "-",
         }))
         .sort((a, b) => (SEV_ORDER[a.severity] ?? 9) - (SEV_ORDER[b.severity] ?? 9));
     },
@@ -72,7 +72,7 @@ export function FindingsPage() {
   return (
     <Page
       title="Findings"
-      subtitle="What broke, and — more importantly — what your monitoring failed to say about it."
+      subtitle="What broke, and what your monitoring failed to say about it."
     >
       {isLoading && <Note>Loading findings…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
@@ -87,9 +87,9 @@ export function FindingsPage() {
         <div className="space-y-10">
           <Group
             title="Observability blind spots"
-            hint="Failures your monitoring didn't catch. Each one is an alert you don't have."
+            hint="Failures your monitoring did not catch. Each one is an alert you do not have."
             findings={blindSpots}
-            empty="None — every simulated failure was detected."
+            empty="None. Every simulated failure was detected."
           />
           <Group
             title="Resilience gaps"

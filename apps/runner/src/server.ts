@@ -1,6 +1,6 @@
-// Chaos runner — the ONLY component that touches the target containers.
+// Chaos runner, the ONLY component that touches the target containers.
 //
-// Trust model: agent-only, authed by a shared secret header. It fails CLOSED —
+// Trust model: agent-only, authed by a shared secret header. It fails CLOSED
 // if RUNNER_SHARED_SECRET is unset the server refuses to start, so a
 // misconfigured runner can never accept unauthenticated chaos requests.
 //
@@ -26,7 +26,7 @@ initOtel("firedrill-runner");
 const PORT = Number(process.env.RUNNER_PORT ?? 4100);
 const SECRET = process.env.RUNNER_SHARED_SECRET;
 if (!SECRET) {
-  console.error("RUNNER_SHARED_SECRET is not set — refusing to start.");
+  console.error("RUNNER_SHARED_SECRET is not set, refusing to start.");
   process.exit(1);
 }
 
@@ -153,16 +153,16 @@ const server = createServer(async (req, res) => {
   }
 });
 
-// Bind IPv4 explicitly. Binding the default (IPv6 ::) leaves Node's fetch —
-// which resolves localhost to 127.0.0.1 first on Windows — unable to connect.
+// Bind IPv4 explicitly. Binding the default (IPv6 ::) leaves Node's fetch
+// which resolves localhost to 127.0.0.1 first on Windows, unable to connect.
 // A second runner would fight the first for the port and, worse, for the flagd
-// file and container state. Binding is already the mutex — this just makes the
+// file and container state. Binding is already the mutex, this just makes the
 // failure readable instead of a raw EADDRINUSE stack trace.
 server.on("error", (err: NodeJS.ErrnoException) => {
   if (err.code === "EADDRINUSE") {
     console.error(
       `\nAnother FireDrill runner is already running (port ${PORT} is taken).\n` +
-        `Refusing to start a second one — two runners race on chaos state.\n` +
+        `Refusing to start a second one, two runners race on chaos state.\n` +
         `\`turbo run dev\` already runs the runner.\n`,
     );
     process.exit(1);
@@ -183,7 +183,7 @@ server.listen(PORT, "0.0.0.0", () => {
 // On shutdown, revert every still-active fault before exiting.
 //
 // Bounded, and it always exits. Reverts touch Docker and the flagd file, and
-// server.close() only fires once every keep-alive connection drains — any of
+// server.close() only fires once every keep-alive connection drains, any of
 // which can hang, leaving an orphan process holding the port while the target
 // system stays faulted. Give the reverts a real budget (they matter: an
 // un-reverted cpu-stress quota or a stopped container does not fix itself),
@@ -192,14 +192,14 @@ let shuttingDown = false;
 
 async function shutdown(signal: string) {
   if (shuttingDown) {
-    console.log(`\n${signal} again — exiting now.`);
+    console.log(`\n${signal} again, exiting now.`);
     process.exit(1);
   }
   shuttingDown = true;
-  console.log(`\n${signal} — reverting ${activeReverts.size} active fault(s)…`);
+  console.log(`\n${signal}, reverting ${activeReverts.size} active fault(s)…`);
 
   const timer = setTimeout(() => {
-    console.warn("runner: revert timed out — exiting anyway.");
+    console.warn("runner: revert timed out, exiting anyway.");
     process.exit(1);
   }, 15_000);
   timer.unref();

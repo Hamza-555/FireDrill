@@ -1,26 +1,19 @@
-// The dashboard FireDrill builds about ITSELF, in SigNoz, through the same
-// write path it uses to fix your monitoring.
+// The dashboard FireDrill builds in SigNoz about its own LLM calls: cost,
+// tokens, latency and call volume, grouped by which of the five agents spent
+// them.
 //
-// Every LLM call in the pipeline goes through withLLMSpan (packages/otel), which
-// emits OpenTelemetry GenAI semantic-convention attributes — gen_ai.system,
-// gen_ai.operation.name, gen_ai.request.model, gen_ai.usage.input_tokens,
-// gen_ai.usage.output_tokens — plus a computed cost. Those spans ship to SigNoz
-// like any other service's. So the agent's own reasoning is observable with
-// exactly the tools it audits you with, and this stands up the board to prove
-// it: cost, tokens, latency and call volume, broken down by which of the five
-// agents spent them.
+// Every LLM call goes through withLLMSpan (packages/otel), which emits GenAI
+// semconv attributes (gen_ai.system, gen_ai.operation.name,
+// gen_ai.request.model, gen_ai.usage.input_tokens, gen_ai.usage.output_tokens)
+// plus a computed cost, and those spans ship to SigNoz like any service's.
 //
-// Two deliberate choices:
-//
-// It is operator-invoked (`pnpm --filter @firedrill/agent self-dashboard`), not
-// automatic. Writing to someone's SigNoz without them asking is the exact thing
-// the approval gate exists to prevent, and "it was only a dashboard" is not a
-// principle that survives contact with a second exception.
+// Operator-invoked (`pnpm --filter @firedrill/agent self-dashboard`), not
+// automatic: writing to someone's SigNoz unasked is what the approval gate
+// exists to prevent, and a dashboard is not an exception worth making.
 //
 // The filter is `gen_ai.operation.name`, not `gen_ai.system = 'anthropic'`.
-// GenAI semconv is vendor-neutral by design — the provider is an attribute
-// precisely so it can change without breaking what you built on top — so the
-// board keeps working if the model behind the agent ever does.
+// GenAI semconv makes the provider an attribute so it can change without
+// breaking what is built on top, so the board survives a model change.
 import { randomUUID } from "node:crypto";
 import { signozFetch, signozBaseUrl } from "./client";
 
@@ -29,7 +22,7 @@ import { signozFetch, signozBaseUrl } from "./client";
 // they collapse into an unlabelled `null` series on every panel.
 const LLM_SPANS = "gen_ai.operation.name = 'chat' AND firedrill.agent EXISTS";
 // firedrill.agent carries the display name ("Audit Agent"); firedrill.pipeline
-// .stage carries the filename ("05-audit"). Group on the former — a chart is
+// .stage carries the filename ("05-audit"). Group on the former, a chart is
 // read by a person. Spans emitted before the attribute existed will not appear
 // in these panels; a single drill repopulates them.
 const BY_AGENT = "firedrill.agent";
@@ -49,7 +42,7 @@ const PANELS: PanelSpec[] = [
   {
     title: "Cost by agent (USD)",
     description:
-      "What each of the five agents spent on reasoning. Recon and Chaos never appear — neither calls a model.",
+      "What each of the five agents spent on reasoning. Recon and Chaos never appear, neither calls a model.",
     expression: "sum(firedrill.gen_ai.cost.usd)",
     groupBy: BY_AGENT,
   },
@@ -68,7 +61,7 @@ const PANELS: PanelSpec[] = [
   },
   {
     title: "Output tokens by agent",
-    description: "Generated tokens per stage — structured tool output, not prose.",
+    description: "Generated tokens per stage, structured tool output, not prose.",
     expression: "sum(gen_ai.usage.output_tokens)",
     groupBy: BY_AGENT,
   },
@@ -120,7 +113,7 @@ export interface SelfDashboard {
   alreadyExisted: boolean;
 }
 
-const TITLE = "FireDrill — Agent Self-Observability";
+const TITLE = "FireDrill Agent Self-Observability";
 
 interface RawDashboard {
   id?: string;
@@ -150,7 +143,7 @@ export async function createSelfObservabilityDashboard(): Promise<SelfDashboard>
   }
 
   const widgets = PANELS.map(toWidget);
-  // Two columns, 6x6 cells each — same grid as the remediation dashboards.
+  // Two columns, 6x6 cells each, same grid as the remediation dashboards.
   const layout = widgets.map((w, i) => ({
     i: w.id,
     x: (i % 2) * 6,
@@ -164,7 +157,7 @@ export async function createSelfObservabilityDashboard(): Promise<SelfDashboard>
     body: {
       title: TITLE,
       description:
-        "Built by FireDrill, about FireDrill. Every LLM call the agent makes is wrapped in OpenTelemetry GenAI semconv attributes and shipped to SigNoz, so the agent's own reasoning — cost, tokens, latency, volume — is observable with the same tools it audits your services with. Created through the same SigNoz dashboard write path the Remediation Agent uses to fix your monitoring.",
+        "Built by FireDrill, about FireDrill. Every LLM call the agent makes is wrapped in OpenTelemetry GenAI semconv attributes and shipped to SigNoz, so the agent's own reasoning, cost, tokens, latency, volume, is observable with the same tools it audits your services with. Created through the same SigNoz dashboard write path the Remediation Agent uses to fix your monitoring.",
       tags: ["firedrill", "self-observability", "genai"],
       layout,
       widgets,

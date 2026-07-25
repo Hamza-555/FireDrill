@@ -49,7 +49,7 @@ export function OrgProvider({ children }: { children: ReactNode }) {
       //
       // Runs on every session because the invite may arrive at any time, and
       // it is cheap: the function matches on the caller's own email and
-      // returns 0 when there is nothing outstanding. Never fatal — a failure
+      // returns 0 when there is nothing outstanding. Never fatal, a failure
       // here should not stop an existing member from using the app.
       const { error: claimErr } = await supabase.rpc("claim_org_invites");
       if (claimErr) {

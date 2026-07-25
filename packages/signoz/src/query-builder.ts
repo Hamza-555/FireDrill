@@ -1,12 +1,12 @@
 // Typed Query Builder v5 payloads.
 //
-// TIMEBOX RULE (CLAUDE.md): exactly THREE typed queries — one trace, one log,
+// TIMEBOX RULE (CLAUDE.md): exactly THREE typed queries, one trace, one log,
 // one metric. The agent composes these three. Do NOT add a fourth query shape
 // or build a general query abstraction; flag it and ask instead.
 //
 // API: POST {SIGNOZ_URL}/api/v5/query_range
 // Field names below were validated against a live SigNoz v0.133.0 instance.
-// Trace attributes are camelCase (serviceName, hasError, durationNano) — the
+// Trace attributes are camelCase (serviceName, hasError, durationNano). The
 // dotted OTel spelling (service.name) is rejected with a 404 "field not found".
 import { signozFetch } from "./client";
 
@@ -14,7 +14,7 @@ const QUERY_RANGE = "/api/v5/query_range";
 
 // ── Response shape ────────────────────────────────────────────────
 // Verified against live responses. Two things to note, both easy to get wrong:
-//  1. results live under data.data.results — the envelope nests `data` twice.
+//  1. results live under data.data.results, the envelope nests `data` twice.
 //  2. aggregation aliases are DISCARDED. What you send as `alias: "foo"` comes
 //     back as the positional name `__result_0`. Rows arrive as positional
 //     arrays, and `columns` maps each position to a name + columnType
@@ -90,7 +90,7 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-// ── QUERY 1 of 3 — TRACES ─────────────────────────────────────────
+// ── QUERY 1 of 3. TRACES ─────────────────────────────────────────
 // Per-service request count, error count, and p99 latency over a window.
 // Used by 01-recon (which services exist) and 04-observe (blast impact).
 export interface TraceStats {
@@ -139,13 +139,13 @@ export async function queryTraceStats(
   });
 }
 
-// ── QUERY 2 of 3 — LOGS ───────────────────────────────────────────
+// ── QUERY 2 of 3. LOGS ───────────────────────────────────────────
 // Error-severity log count for a service over a window.
 // Used by 04-observe: did the failure even produce logs?
 //
 // Validated against live demo logs: the logs signal filters on `service.name`
 // (DOTTED), unlike traces which use camelCase `serviceName`. `serviceName` is
-// rejected here with a 400. Do not "align" the two — they genuinely differ.
+// rejected here with a 400. Do not "align" the two; they genuinely differ.
 export async function queryErrorLogCount(
   win: Window,
   serviceName: string,
@@ -171,7 +171,7 @@ export async function queryErrorLogCount(
   );
 }
 
-// ── QUERY 3 of 3 — METRICS ────────────────────────────────────────
+// ── QUERY 3 of 3. METRICS ────────────────────────────────────────
 // Time series for one named metric, optionally scoped to a service.
 // Used by 04-observe for resource-level impact (CPU during cpu-stress, etc.).
 //

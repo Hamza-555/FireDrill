@@ -1,19 +1,14 @@
 // Recurring drills.
 //
-// The scheduler lives in the agent, not in n8n, and that is a deliberate call
-// worth recording. n8n is already the out-of-band watchdog, and it earns that
-// job: a detector for telemetry failure has to survive the telemetry pipeline
-// dying, so it must live outside. Scheduling has no such requirement. Putting
-// it in n8n would mean handing n8n either a Supabase service-role key or a
-// public agent endpoint — a new credential surface for something `setInterval`
-// already does — and it would stop working the moment n8n was down, which is
-// precisely when you would want a drill to tell you something. Each system
-// does what only it can do.
+// The scheduler lives in the agent rather than in n8n. n8n has to host the
+// watchdog, because a detector for telemetry failure must survive the telemetry
+// pipeline dying. Scheduling has no such requirement, and moving it there would
+// mean giving n8n either a Supabase service-role key or a public agent endpoint,
+// a new credential surface for what setInterval already does.
 //
-// Firing a schedule INSERTs an audit_runs row: the exact row the one-click
-// button writes. So a scheduled drill and a manual one share one orchestrator,
-// one timeline, one report path. There is no second execution engine here, and
-// that is the whole design.
+// Firing a schedule inserts an audit_runs row, the same row the one-click button
+// writes, so scheduled and manual drills share one orchestrator, one timeline
+// and one report path.
 import { Playbook } from "@firedrill/shared";
 import { db } from "./db";
 
@@ -98,7 +93,7 @@ export async function tickSchedules(now: Date = new Date()): Promise<number> {
 
     // Never stack drills. A schedule tighter than a run takes would otherwise
     // queue runs faster than they complete, and concurrent faults make an
-    // observation window uninterpretable — you cannot attribute a latency
+    // observation window uninterpretable, you cannot attribute a latency
     // spike to one of two simultaneous injections. Skip and say why.
     const { data: inFlight } = await supabase
       .from("audit_runs")
@@ -107,7 +102,7 @@ export async function tickSchedules(now: Date = new Date()): Promise<number> {
       .in("status", LIVE_RUN_STATUSES)
       .limit(1);
     if (inFlight?.length) {
-      const reason = `skipped at ${now.toISOString()} — a drill was still running`;
+      const reason = `skipped at ${now.toISOString()}, a drill was still running`;
       console.warn(`scheduler: "${s.name}" ${reason}`);
       await supabase
         .from("schedules")
@@ -121,7 +116,7 @@ export async function tickSchedules(now: Date = new Date()): Promise<number> {
     // orchestrator would fail the RUN instead of the schedule that caused it.
     const parsed = Playbook.safeParse(s.playbook);
     if (!parsed.success) {
-      const reason = `disabled — stored playbook is invalid: ${parsed.error.issues
+      const reason = `disabled, stored playbook is invalid: ${parsed.error.issues
         .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
         .join("; ")}`;
       console.error(`scheduler: "${s.name}" ${reason}`);

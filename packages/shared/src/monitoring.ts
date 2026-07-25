@@ -1,7 +1,7 @@
 // What FireDrill's two write targets currently look like, as a snapshot the
 // web can read.
 //
-// The browser must never hold a SigNoz admin key or an n8n API key — the same
+// The browser must never hold a SigNoz admin key or an n8n API key, the same
 // reason it never holds the Supabase service-role key. So the agent polls both
 // systems and mirrors the answer into `monitoring_state`, and the web renders
 // it through the RLS-scoped client it already uses for everything else. This
@@ -30,7 +30,7 @@ export const N8nWorkflowView = z.object({
   /** Status of its most recent execution: "success" | "error" | null. */
   last_status: z.string().nullable(),
   last_run_at: z.string().nullable(),
-  /** Failed executions in the last 24h — for a watchdog, failures ARE alerts. */
+  /** Failed executions in the last 24h, for a watchdog, failures ARE alerts. */
   failures_24h: z.number().int().default(0),
   runs_24h: z.number().int().default(0),
 });
@@ -48,14 +48,14 @@ export const MonitoringState = z.object({
   }),
   n8n: z.object({
     url: z.string(),
-    /** False when N8N_API_KEY is unset — the watchdog path is simply off. */
+    /** False when N8N_API_KEY is unset, the watchdog path is simply off. */
     configured: z.boolean(),
     reachable: z.boolean(),
     workflows: z.array(N8nWorkflowView).default([]),
   }),
   // The chaos runner. Included here because "can FireDrill still break
   // anything" is a health question, and the answer is only knowable by asking
-  // the runner — which the browser cannot do (no shared secret, and the runner
+  // the runner, which the browser cannot do (no shared secret, and the runner
   // is not a public surface).
   runner: z.object({
     url: z.string(),

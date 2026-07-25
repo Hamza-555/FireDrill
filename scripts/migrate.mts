@@ -2,19 +2,19 @@
 //
 // Why this exists: the migrations were originally applied by pasting them into
 // the Supabase SQL editor. That works for one person on one database and is
-// unreproducible for everyone else — a fresh clone had no path to a working
+// unreproducible for everyone else, a fresh clone had no path to a working
 // schema at all. This is that path.
 //
 //   pnpm db:migrate              apply everything not yet applied
 //   pnpm db:migrate --dry-run    list what would run, touch nothing
 //   pnpm db:migrate --baseline   record every migration as applied WITHOUT
 //                                running it (for a database that already has
-//                                the schema — see below)
+//                                the schema, see below)
 //
 // The ledger is a table, `public.schema_migrations`, holding one row per
 // applied file. It is created on first run. A database that predates this
 // script has the schema but no ledger, so a plain `db:migrate` would try to
-// re-run 0001 and fail on `create table orgs` — the migrations are not
+// re-run 0001 and fail on `create table orgs`, the migrations are not
 // idempotent, by design (a migration describes a change exactly once).
 // `--baseline` is the one-time fix for exactly that database.
 import { readFileSync, readdirSync } from "node:fs";
@@ -30,7 +30,7 @@ const baseline = args.has("--baseline");
 async function main(): Promise<void> {
   const files = readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith(".sql"))
-    .sort(); // 0001_… 0002_… — zero-padded, so lexical order is apply order
+    .sort(); // 0001_… 0002_…, zero-padded, so lexical order is apply order
 
   if (!files.length) fail(`No .sql files found in ${MIGRATIONS_DIR}`);
 
@@ -55,7 +55,7 @@ async function main(): Promise<void> {
     const pending = files.filter((f) => !applied.has(f));
 
     if (!pending.length) {
-      console.log(`Up to date — all ${files.length} migration(s) already applied.`);
+      console.log(`Up to date, all ${files.length} migration(s) already applied.`);
       return;
     }
 
@@ -89,7 +89,7 @@ async function main(): Promise<void> {
       // and the ledger row commits with it, so a failure never leaves a file
       // half-applied but recorded. (`alter type … add value` is transactional
       // from Postgres 12 on as long as the new value is not used in the same
-      // transaction — 0010 only adds, so this holds.)
+      // transaction, 0010 only adds, so this holds.)
       await client.query("begin");
       try {
         await client.query(sql);

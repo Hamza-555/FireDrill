@@ -1,18 +1,16 @@
-// Chaos action: network-partition — detach the container from its Docker
-// networks for the window, then reattach it.
+// Chaos action network-partition: detach the container from its Docker networks
+// for the window, then reattach it.
 //
-// The universal "this dependency became unreachable" fault. The process keeps
-// running and holding state (unlike kill-restart, which restarts it clean), so
-// this reproduces the split-brain case: the service believes it is healthy, its
-// callers cannot reach it, and nothing in the service's own telemetry says so —
-// because its exporter cannot reach the collector either. Everything visible
-// lands on the callers.
+// The "dependency became unreachable" fault. The process keeps running and keeps
+// its state, unlike kill-restart which restarts it clean, so this reproduces the
+// split-brain case: the service believes it is healthy, callers cannot reach it,
+// and its own telemetry says nothing because its exporter cannot reach the
+// collector either. All visible signal lands on the callers.
 //
-// THE TRAP, and why reconnect captures EndpointConfig: a compose network gives
-// each container DNS aliases. Reconnecting without them leaves the container on
-// the network but unresolvable by name, so every caller keeps failing after the
-// experiment "reverted" — a silent, permanent break in the target system that
-// looks like a FireDrill bug days later. Capture the aliases, restore them.
+// Reconnect captures EndpointConfig because a compose network gives each
+// container DNS aliases. Reconnecting without them leaves the container attached
+// but unresolvable by name, so callers keep failing after the experiment has
+// supposedly reverted, which is a silent permanent break in the target system.
 import { getDocker, resolveDemoContainer } from "../lib/docker";
 import type { ActionResult } from "./types";
 
@@ -37,7 +35,7 @@ export async function networkPartition(target: string): Promise<ActionResult> {
 
   if (!attachments.length) {
     throw new Error(
-      `cannot partition "${container.name}" — it is not attached to any network`,
+      `cannot partition "${container.name}", it is not attached to any network`,
     );
   }
 
@@ -49,7 +47,7 @@ export async function networkPartition(target: string): Promise<ActionResult> {
     target: container.name,
     detail:
       `detached ${container.name} from ${attachments.map((a) => a.network).join(", ")} ` +
-      `— unreachable, and its own telemetry stops too`,
+      `, unreachable, and its own telemetry stops too`,
     revert: async () => {
       for (const a of attachments) {
         await docker

@@ -8,9 +8,9 @@
 --
 -- These three are Docker-level, so they apply to EVERY container in the target
 -- project and stay working regardless of the app's own feature flags:
---   pause             — freeze the process; callers see hangs and timeouts
---   memory-pressure   — squeeze the memory limit toward OOM
---   network-partition — detach from its networks; callers see connection errors
+--   pause, freeze the process; callers see hangs and timeouts
+--   memory-pressure, squeeze the memory limit toward OOM
+--   network-partition, detach from its networks; callers see connection errors
 --
 -- ALTER TYPE ... ADD VALUE is transaction-safe on PG12+ as long as the new
 -- value is not also USED in this transaction. It is not; only later inserts

@@ -1,4 +1,4 @@
--- 0011: system_capabilities — what chaos the target system can actually take.
+-- 0011: system_capabilities, what chaos the target system can actually take.
 --
 -- The runner is the only component that can answer this (it talks to Docker and
 -- reads the flag file), but the web app needs the same answer to render the
@@ -7,7 +7,7 @@
 --
 -- So recon snapshots capability into this table on every run, and the web reads
 -- it through the same RLS-scoped Supabase client it uses for everything else.
--- The agent still queries the runner live at plan time — this row is a cache for
+-- The agent still queries the runner live at plan time, this row is a cache for
 -- rendering, never the authority for injection.
 create table public.system_capabilities (
   org_id uuid primary key references public.orgs(id) on delete cascade,

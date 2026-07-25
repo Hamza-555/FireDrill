@@ -1,4 +1,4 @@
--- 0005: remediations — the fixes 06-remediate proposes for a finding.
+-- 0005: remediations, the fixes 06-remediate proposes for a finding.
 -- Proposed by the agent (approval_state=pending). A human operator approves or
 -- rejects in the web app; the agent watches for approval over Realtime and then
 -- executes the fix (e.g. creates the alert rule in SigNoz), writing the outcome
@@ -27,7 +27,7 @@ create index remediations_finding_idx on public.remediations (finding_id, create
 
 -- ── RLS ───────────────────────────────────────────────────────────
 -- Read: any member of the owning org (via finding -> experiment -> org).
--- Update: only admin/operator — this is the approve/reject control, and the
+-- Update: only admin/operator, this is the approve/reject control, and the
 -- reason role is shown in the UI. Viewers can watch but not approve.
 -- Insert + the eventual "applied" write are done by the agent (service-role).
 alter table public.remediations enable row level security;

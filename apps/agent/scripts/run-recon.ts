@@ -16,7 +16,7 @@ const supabase = db();
 const { data: orgs, error } = await supabase.from("orgs").select("id, name");
 if (error) throw error;
 const org = orgs?.[0];
-if (!org) throw new Error("no org found — is the seed applied?");
+if (!org) throw new Error("no org found, is the seed applied?");
 
 // Window in minutes (default 30). Pass a wider window when the target app has
 // been idle, e.g. `recon 1440` for the last 24h.
@@ -35,7 +35,7 @@ console.log(`edges (${graph.edges.length}):`);
 for (const e of graph.edges) console.log(`  ${e.from_service} -> ${e.to_service}`);
 console.log(
   `\nMCP cross-check (signoz_list_services via SigNoz MCP server): ${mcpServices.length} services` +
-    (mcpServices.length ? ` — ${mcpServices.join(", ")}` : " (none in window)"),
+    (mcpServices.length ? `, ${mcpServices.join(", ")}` : " (none in window)"),
 );
 
 const { data: svcRows } = await supabase

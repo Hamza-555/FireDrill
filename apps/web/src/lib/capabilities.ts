@@ -16,7 +16,7 @@ import { supabase } from "./supabase";
 //
 // When the row is missing we return an EMPTY capability set rather than
 // guessing from the service list. A guess here would put faults in the UI that
-// the runner will refuse at injection time — the exact drift this whole model
+// the runner will refuse at injection time, the exact drift this whole model
 // exists to remove. Empty renders as "run recon", which is both true and
 // actionable.
 export const EMPTY_CAPS: CapabilitiesT = {
@@ -29,7 +29,7 @@ export const EMPTY_CAPS: CapabilitiesT = {
 
 export interface CapabilityState {
   caps: CapabilitiesT;
-  /** No snapshot yet — recon has not run since capabilities were introduced. */
+  /** No snapshot yet, recon has not run since capabilities were introduced. */
   stale: boolean;
   updatedAt: string | null;
 }

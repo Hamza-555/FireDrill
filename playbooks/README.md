@@ -5,11 +5,11 @@ plain YAML file: review it in a PR, diff it, version it, run it in CI.
 
 Two ways to author one:
 
-- **Web editor** — `/playbooks` in the app. A form over this exact schema, with
+- **Web editor**, `/playbooks` in the app. A form over this exact schema, with
   the live capability map driving the dropdowns and a dry run updating beside
   it as you type. Save to the library, Run now, or Download the YAML to commit
   here. It also imports YAML, so a file and the editor round-trip.
-- **This directory** — write the YAML by hand and use the CLI below.
+- **This directory**, write the YAML by hand and use the CLI below.
 
 Neither is the "real" one: the editor's preview calls the same
 `expandPlaybook()` the CLI and the agent call, so both paths produce identical
@@ -36,11 +36,11 @@ zero live services fails loudly instead of reporting a cheerful nothing.
 
 ## Two modes
 
-**Explicit** — you list `spec.steps`. Expansion is deterministic: no LLM, no
+**Explicit.** You list `spec.steps`. Expansion is deterministic: no LLM, no
 variance, the same experiments every run. Use this for scheduled drills, CI, and
 anything you need to be reproducible.
 
-**AI** — you omit `spec.steps`. The planner designs the experiments, confined to
+**AI.** You omit `spec.steps`. The planner designs the experiments, confined to
 `spec.targets.services` × `spec.plan.actions`. You keep "AI designs the attack"
 while bounding the blast radius.
 
@@ -58,7 +58,7 @@ expect:
 ```
 
 If the fault lands and that alert doesn't fire, FireDrill records an
-observability gap and proposes the alert that was missing — which you approve,
+observability gap and proposes the alert that was missing, which you approve,
 and it gets created in SigNoz.
 
 Set `should_alert: false` to document an *accepted* blind spot. That is

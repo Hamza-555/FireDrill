@@ -1,19 +1,14 @@
-// What a signed-in account with no organization sees.
+// What a signed-in account with no organization sees. Every new sign-up starts
+// here, and an app shell whose every page reads "No organization selected" is a
+// dead end rather than an onboarding.
 //
-// This state was previously unreachable-by-design: users were created in the
-// Supabase dashboard and attached to an org by hand in SQL, so everyone who
-// could log in already belonged somewhere. The moment sign-up exists, the very
-// first thing a new account hits is "you are in no org" — and an app shell
-// with every page rendering "No organization selected" is a dead end, not an
-// onboarding.
+// Two exits:
+//   - create an org, which the `orgs: authed insert` policy allows, with a
+//     trigger making the creator its admin, or
+//   - wait for an invite, claimed automatically on the next load.
 //
-// Two honest exits, and no third:
-//   - create an org (the `orgs: authed insert` policy allows it, and a trigger
-//     makes the creator its admin), or
-//   - wait for an invite, which is claimed automatically on the next load.
-//
-// There is deliberately no "join by org id" — that would be an open door into
-// a workspace that can launch real chaos against real infrastructure.
+// There is deliberately no join-by-org-id. That would be an open door into a
+// workspace that can launch real chaos against real infrastructure.
 import { useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -103,7 +98,7 @@ export function NoOrgPage() {
         <div className="mt-5">
           <Note icon="✉">
             Been invited instead? Ask the admin to send it to{" "}
-            <span className="text-fg">{session?.user.email}</span> — it's picked
+            <span className="text-fg">{session?.user.email}</span>. It is picked
             up automatically next time this page loads.
           </Note>
         </div>

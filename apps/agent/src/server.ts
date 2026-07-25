@@ -5,7 +5,7 @@
 // web app, apply it (create the alert in SigNoz) and record the result. The
 // pipeline stages themselves (recon→audit) are driven on demand via the
 // scripts/ runners; this process is what makes approvals actionable.
-import "./lib/loadenv"; // must be first — populates env before otel/db evaluate
+import "./lib/loadenv"; // must be first, populates env before otel/db evaluate
 import { createServer } from "node:http";
 import { initOtel } from "@firedrill/otel";
 import { db, logEvent } from "./lib/db";
@@ -24,7 +24,7 @@ import { tickSchedules } from "./lib/scheduler";
 // running `pnpm --filter @firedrill/agent start` alongside it gives you two.
 //
 // The guard is a listening socket rather than a PID file: the OS releases the
-// port when the process dies — however it dies, including SIGKILL — so there is
+// port when the process dies, however it dies, including SIGKILL, so there is
 // no stale lock to reason about. It doubles as a health endpoint.
 const PORT = Number(process.env.AGENT_PORT ?? 4200);
 
@@ -33,7 +33,7 @@ const health = createServer((_req, res) => {
   res.end(JSON.stringify({ ok: true, pid: process.pid }));
 });
 
-// Acquire the lock BEFORE anything else — top-level await, so a second agent
+// Acquire the lock BEFORE anything else, top-level await, so a second agent
 // exits here rather than after it has already subscribed to Realtime and
 // announced itself.
 await new Promise<void>((resolve) => {
@@ -41,7 +41,7 @@ await new Promise<void>((resolve) => {
     if (err.code === "EADDRINUSE") {
       console.error(
         `\nAnother FireDrill agent is already running (port ${PORT} is taken).\n` +
-          `Refusing to start a second one — two agents double-process every audit.\n\n` +
+          `Refusing to start a second one, two agents double-process every audit.\n\n` +
           `If you use \`turbo run dev\`, it already runs the agent; you do not need\n` +
           `\`pnpm --filter @firedrill/agent start\` as well. To free the port:\n` +
           `  npx kill-port ${PORT}     (or set AGENT_PORT to run a second deliberately)\n`,
@@ -76,7 +76,7 @@ async function onApproved(remediationId: string): Promise<void> {
     if (!rem || rem.approval_state !== "approved") return;
 
     // The timeline "approval" event is written inside applyRemediation, by
-    // whichever caller wins the atomic applied_at claim — writing it here
+    // whichever caller wins the atomic applied_at claim, writing it here
     // doubled it whenever two agent processes or a Realtime redelivery raced.
     console.log(`applying approved remediation ${remediationId}…`);
     const { ok, result } = await applyRemediation(remediationId);
@@ -120,24 +120,18 @@ function startAudit(id: string): void {
   void orchestrateAudit(id).finally(() => auditInFlight.delete(id));
 }
 
-// ── Abandoned-run recovery ────────────────────────────────────────
+// Abandoned-run recovery.
 //
-// A run is CLAIMED by flipping audit_runs to 'running', and the pipeline then
-// lives entirely in this process's memory. If the process dies mid-run — a
-// crash, a tsx-watch reload, the laptop going down — nothing ever moves that
-// row again. reconcileRequested cannot help: it only looks at 'requested'.
+// A run is claimed by flipping audit_runs to 'running', after which the pipeline
+// lives in this process's memory. If the process dies mid-run, nothing moves
+// that row again and the UI shows an experiment frozen mid-stage forever.
+// reconcileRequested does not help, since it only looks at 'requested'.
 //
-// The visible symptom is an experiment frozen on "The agent is still working…"
-// forever, which reads as a hung product rather than a dead process. Observed
-// live: a run stopped after alert_fired and sat in `auditing` indefinitely,
-// even though the audit stage itself was fine when re-run by hand.
-//
-// The single-instance lock is what makes this safe to automate: only one agent
-// can hold the port, so any 'running' row still present when we boot belongs to
-// a process that no longer exists. Fail it honestly rather than resuming —
-// resuming mid-pipeline would have to guess which stage got how far, and a
-// wrong guess re-injects a fault or double-counts spend. A clear failure the
-// operator can re-run beats a clever recovery that lies.
+// The single-instance lock makes automatic recovery safe: only one agent can
+// hold the port, so a 'running' row present at boot belongs to a process that no
+// longer exists. Such runs are failed rather than resumed. Resuming would have
+// to guess how far the pipeline got, and a wrong guess re-injects a fault or
+// double-counts spend.
 const STUCK_AFTER_MS = 30 * 60_000;
 const LIVE_EXPERIMENT_STATUSES = ["planned", "running", "observing", "auditing"];
 
@@ -152,13 +146,13 @@ async function reconcileAbandoned(): Promise<void> {
   }
 
   for (const r of runs ?? []) {
-    console.warn(`reconcileAbandoned: audit run ${r.id} was orphaned — failing it`);
+    console.warn(`reconcileAbandoned: audit run ${r.id} was orphaned, failing it`);
     await supabase
       .from("audit_runs")
       .update({
         status: "failed",
         error:
-          "the agent process stopped mid-run (crash or restart) — re-run the audit",
+          "the agent process stopped mid-run (crash or restart), re-run the audit",
         updated_at: new Date().toISOString(),
       })
       .eq("id", r.id)
@@ -166,7 +160,7 @@ async function reconcileAbandoned(): Promise<void> {
     await failAbandonedExperiments({ auditRunId: r.id });
   }
 
-  // Experiments can also be orphaned with no run behind them — the scripts/
+  // Experiments can also be orphaned with no run behind them, the scripts/
   // entry points drive stages directly. Only touch ones old enough that no
   // pipeline could still be working on them: the longest run is minutes, so a
   // half-hour-old 'observing' row is certainly dead. Without the age check this
@@ -209,7 +203,7 @@ async function failAbandonedExperiments(scope: {
     await logEvent(e.id, "completed", {
       ended_at: endedAt,
       ok: false,
-      error: "abandoned — the agent stopped mid-run",
+      error: "abandoned, the agent stopped mid-run",
     });
     console.warn(`reconcileAbandoned: experiment ${e.id} marked failed`);
   }
@@ -252,7 +246,7 @@ const channel = supabase
   });
 
 console.log(
-  "FireDrill agent running — watching for approvals + one-click audit runs.",
+  "FireDrill agent running, watching for approvals + one-click audit runs.",
 );
 // Order matters: clear orphans from the last process BEFORE picking up new
 // work, so a stale 'running' row can't be mistaken for live work.
@@ -263,7 +257,7 @@ void reconcileAbandoned().then(() => {
 
 // ── Monitoring mirror ─────────────────────────────────────────────
 //
-// The web cannot ask SigNoz or n8n anything — both need privileged keys — so
+// The web cannot ask SigNoz or n8n anything, both need privileged keys, so
 // the agent polls them and mirrors the answer into monitoring_state, which the
 // web subscribes to over Realtime. A timer rather than a refresh button: it
 // keeps the page within a minute of reality with no new endpoint, no new RLS
@@ -275,7 +269,7 @@ setInterval(() => void refreshAllOrgs(), MONITORING_REFRESH_MS).unref();
 // ── Recurring drills ──────────────────────────────────────────────
 //
 // Firing a schedule INSERTs an audit_runs row, which the Realtime handler
-// above already knows how to run — so a scheduled drill and a hand-clicked one
+// above already knows how to run, so a scheduled drill and a hand-clicked one
 // are the same code path from that point on.
 //
 // The single-instance lock is what makes a plain interval safe here: only one
@@ -290,7 +284,7 @@ setInterval(() => {
 // Exit promptly and unconditionally on Ctrl+C.
 //
 // The old handler awaited removeChannel() with no bound. That is a network call
-// on a socket that may already be gone, so it could hang indefinitely — the
+// on a socket that may already be gone, so it could hang indefinitely, the
 // process ignored Ctrl+C and lived on as an orphan, which is how you end up
 // with several agents quietly sharing the same Realtime feed. Unsubscribing is
 // a courtesy; leaving is not optional. So: race the cleanup against a short
@@ -299,14 +293,14 @@ let shuttingDown = false;
 
 async function shutdown(signal: string) {
   if (shuttingDown) {
-    console.log(`\n${signal} again — exiting now.`);
+    console.log(`\n${signal} again, exiting now.`);
     process.exit(1);
   }
   shuttingDown = true;
-  console.log(`\n${signal} — shutting down…`);
+  console.log(`\n${signal}, shutting down…`);
 
   const timer = setTimeout(() => {
-    console.warn("agent: cleanup timed out — exiting anyway.");
+    console.warn("agent: cleanup timed out, exiting anyway.");
     process.exit(0);
   }, 3000);
   timer.unref();

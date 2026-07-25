@@ -1,17 +1,15 @@
-// Chaos action: pause — freeze the container's processes (SIGSTOP, via the
-// freezer cgroup) for the window, then thaw them.
+// Chaos action pause: freeze the container's processes through the freezer
+// cgroup for the window, then thaw them.
 //
-// This is the universal "dependency hang" fault, and it is the one that makes
-// timeout coverage testable on ANY service. The demo's flagd slowdown flags
-// only exist for a few services; pause needs nothing from the application at
-// all. The container stays up and keeps its TCP connections, so callers do not
-// get a fast connection-refused — they block until their own timeout fires,
-// which is exactly the failure mode that hurts in production and the one most
-// systems have no alert for.
+// The "dependency hang" fault, and the one that makes timeout coverage testable
+// on any service, since it needs nothing from the application while the flagd
+// slowdown flags exist for only a few services. The container stays up and keeps
+// its TCP connections, so callers do not get a fast connection-refused. They
+// block until their own timeout fires.
 //
-// What it looks like in telemetry: the target emits NOTHING while frozen (its
-// exporter is frozen too), so its own numbers go quiet. The signal lands on the
-// callers as climbing p99 and, once their deadlines expire, error spans.
+// In telemetry: the target emits nothing while frozen, because its exporter is
+// frozen too. The signal lands on callers as climbing p99 and, once their
+// deadlines expire, error spans.
 import { resolveDemoContainer } from "../lib/docker";
 import type { ActionResult } from "./types";
 
@@ -21,7 +19,7 @@ export async function pause(target: string): Promise<ActionResult> {
   const info = await container.handle.inspect();
   if (!info.State.Running) {
     throw new Error(
-      `cannot pause "${container.name}" — it is not running (state: ${info.State.Status})`,
+      `cannot pause "${container.name}", it is not running (state: ${info.State.Status})`,
     );
   }
 
@@ -29,7 +27,7 @@ export async function pause(target: string): Promise<ActionResult> {
 
   return {
     target: container.name,
-    detail: `froze ${container.name} — callers hang until their own timeouts fire`,
+    detail: `froze ${container.name}, callers hang until their own timeouts fire`,
     revert: async () => {
       // Already-unpaused is a 409; a container that died some other way is a
       // 404. Neither should turn a finished experiment into a failed revert.

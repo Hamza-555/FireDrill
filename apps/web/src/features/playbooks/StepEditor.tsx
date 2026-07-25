@@ -14,7 +14,7 @@ const SIGNALS = ["traces", "logs", "metrics"] as const;
  *
  * The layout follows the story the playbook tells: WHAT we break (action +
  * services + parameters), then WHAT SHOULD NOTICE (the expectation). The second
- * half is visually the heavier one on purpose — it is the part that turns
+ * half is visually the heavier one on purpose, it is the part that turns
  * "we broke something" into a testable claim about your monitoring.
  */
 export function StepEditor({
@@ -44,7 +44,7 @@ export function StepEditor({
     label: s,
   }));
 
-  // A step whose action has no live target can still be edited — it just can't
+  // A step whose action has no live target can still be edited, it just can't
   // run. Say so here rather than letting the preview be the first hint.
   const noTargets = runnable.length === 0;
   const selected = step.services ?? [];
@@ -153,7 +153,7 @@ export function StepEditor({
             min={5}
             max={300}
             onChange={(duration_s) => patchParams({ duration_s })}
-            suffix="seconds (5–300)"
+            suffix="seconds (5-300)"
           />
         </Field>
 
@@ -177,7 +177,7 @@ export function StepEditor({
               max={1}
               step={0.05}
               onChange={(error_rate) => patchParams({ error_rate })}
-              suffix="0–1"
+              suffix="0-1"
             />
           </Field>
         )}
@@ -205,17 +205,17 @@ export function StepEditor({
         )}
       </div>
 
-      {/* pause and network-partition take no parameters beyond duration — the
+      {/* pause and network-partition take no parameters beyond duration: the
           fault is binary. Saying so beats an empty row that reads as a bug. */}
       {(step.action === "pause" || step.action === "network-partition") && (
         <p className="mt-2 text-xs text-faint">
-          No parameters beyond duration — the fault is all-or-nothing.
+          No parameters beyond duration. The fault is all-or-nothing.
         </p>
       )}
 
       {unrunnable.length > 0 && (
         <p className="mt-2 text-xs text-danger">
-          {unrunnable.join(", ")} cannot take {step.action} — will be dropped.
+          {unrunnable.join(", ")} cannot take {step.action}, so they will be dropped.
         </p>
       )}
 
@@ -248,7 +248,7 @@ export function StepEditor({
           hint={
             step.expect.should_alert
               ? "If it doesn't, FireDrill records an observability gap and proposes the missing alert."
-              : "Documents an ACCEPTED blind spot — different from an unknown one."
+              : "Documents an accepted blind spot, which is different from an unknown one."
           }
         />
 
@@ -308,7 +308,7 @@ export function StepEditor({
           checked={step.skip}
           onChange={(skip) => onChange({ skip })}
           label="Skip this step"
-          hint="Keeps it in the file — it still reviews and diffs."
+          hint="Keeps it in the file, so it still reviews and diffs."
         />
       </div>
     </div>

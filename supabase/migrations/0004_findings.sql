@@ -1,4 +1,4 @@
--- 0004: findings — what 05-audit concludes from the observation facts.
+-- 0004: findings, what 05-audit concludes from the observation facts.
 -- One experiment yields zero or more findings (resilience or observability
 -- gaps). Written by the agent (service-role); read by the web app; surfaced on
 -- the Findings page and (live) on the experiment timeline.

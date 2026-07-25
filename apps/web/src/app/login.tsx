@@ -22,7 +22,7 @@ export function LoginPage() {
       if (error) {
         setError(error.message);
       } else if (!data.session) {
-        // Email confirmation is on for this project. Say so — otherwise the
+        // Email confirmation is on for this project. Say so, otherwise the
         // form just clears and looks like it silently failed.
         setNotice(
           "Account created. Check your email for the confirmation link, then sign in.",

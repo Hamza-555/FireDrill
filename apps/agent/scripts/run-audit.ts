@@ -1,4 +1,4 @@
-// Manual trigger for stage 05-audit. Makes a live LLM call — costs tokens.
+// Manual trigger for stage 05-audit. Makes a live LLM call, costs tokens.
 //
 //   pnpm --filter @firedrill/agent audit <experimentId>
 //
@@ -22,7 +22,7 @@ if (!experimentId) {
     .order("created_at", { ascending: false })
     .limit(1);
   if (error) throw error;
-  if (!data?.length) throw new Error("no observing/auditing experiments — run observe first");
+  if (!data?.length) throw new Error("no observing/auditing experiments, run observe first");
   experimentId = data[0].id;
   console.log(`Auditing most recent experiment: ${experimentId}`);
 }
@@ -31,7 +31,7 @@ const { audit, findingIds, usage } = await runAudit(experimentId);
 console.log(`\nsummary: ${audit.summary}\n`);
 console.log(`=== ${audit.findings.length} findings:`);
 audit.findings.forEach((f, i) => {
-  console.log(`\n[${i + 1}] (${f.severity}) ${f.kind} — ${f.title}`);
+  console.log(`\n[${i + 1}] (${f.severity}) ${f.kind}, ${f.title}`);
   console.log(`    ${f.explanation_md.split("\n")[0]}`);
 });
 console.log(`\n=== persisted ${findingIds.length} findings`);

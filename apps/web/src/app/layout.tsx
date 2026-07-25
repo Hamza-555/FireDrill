@@ -39,12 +39,12 @@ const NAV_GROUPS = [
 ] as const;
 
 /**
- * The brand mark on its own — the hexagon flame. For tight spots where the
+ * The brand mark on its own, the hexagon flame. For tight spots where the
  * wordmark would not be legible.
  *
  * These replaced a hand-drawn inline SVG placeholder. The real asset is a
  * transparent PNG keyed off its original near-black backing (ImageMagick,
- * `-fuzz 25% -transparent`), which preserves the flame's gradient and glow —
+ * `-fuzz 25% -transparent`), which preserves the flame's gradient and glow
  * a luminance-based alpha mask was tried first and dimmed the colours, because
  * alpha compositing multiplies additive glow art down rather than adding it.
  */
@@ -74,7 +74,7 @@ function OrgSwitcher() {
         </span>
         {currentOrg && (
           // Role is visible because it gates the approval action on
-          // remediations — viewers can watch but not approve.
+          // remediations, viewers can watch but not approve.
           <span className="rounded-md border border-border bg-elevated px-1.5 py-0.5 text-[0.65rem] text-muted">
             {currentOrg.role}
           </span>
@@ -111,7 +111,7 @@ export function AppLayout() {
   }
   if (!session) return <LoginPage />;
 
-  // Signed in but in no organization — the state every brand-new account
+  // Signed in but in no organization, the state every brand-new account
   // starts in now that sign-up exists. Rendering the shell here would give
   // them a sidebar of pages that all say "No organization selected".
   if (orgsLoading) {

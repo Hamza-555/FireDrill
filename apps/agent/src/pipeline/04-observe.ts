@@ -1,19 +1,17 @@
-// Stage 04 — OBSERVE: measure what the fault did, and whether anything noticed.
+// Stage 04, observe: measure what the fault did and whether anything noticed.
+// Facts only, no LLM. Stage 05 turns these into judgments.
 //
-// FACTS ONLY. No LLM here — 05-audit turns these facts into judgments. This
-// stage records two things:
-//   impact    — the target service's error rate + p99 before vs. during the
-//               fault, plus error-log volume during it (the 3 typed queries).
-//   detection — did an alert fire, which one, and how fast (time-to-detect).
+//   impact     the target's error rate and p99 before vs during the fault, plus
+//              error-log volume during it, via the three typed queries.
+//   detection  whether an alert fired, which one, and how fast.
 //
-// Detection works by polling SigNoz's active-alerts endpoint across the
-// observation window and catching the earliest firing. With no alerts
-// configured (the common case pre-remediation), this correctly reports
-// alert_fired=false — which IS the observability gap the product is built to
-// surface.
+// Detection polls SigNoz's active-alerts endpoint across the observation window
+// and keeps the earliest firing. With no alerts configured, the usual state
+// before remediation, it reports alert_fired=false, which is the observability
+// gap this product exists to surface.
 //
-// Ingestion lag: SigNoz Cloud takes a few seconds to make spans queryable, so
-// we let the window settle before reading the "during" metrics.
+// The window settles before the "during" read, because SigNoz takes a few
+// seconds to make spans queryable.
 import {
   queryTraceStats,
   queryErrorLogCount,
@@ -87,7 +85,7 @@ export async function runObserve(
 
   // Does the expected rule even EXIST? A fact 05-audit needs: "no rule
   // configured" (missing coverage) and "rule exists but never fired" (broken
-  // coverage — wrong signal/severity/threshold) are different findings with
+  // coverage, wrong signal/severity/threshold) are different findings with
   // different fixes. null = nothing expected, or SigNoz unreachable.
   let expectedAlertExists: boolean | null = null;
   if (expectedAlertName) {
@@ -110,7 +108,7 @@ export async function runObserve(
   ].filter((s) => s !== serviceName);
 
   // Every service name we know about, longest first. Used to work out which
-  // service a firing alert is actually ABOUT — see isRelevantAlert.
+  // service a firing alert is actually ABOUT, see isRelevantAlert.
   const { data: allServices } = await supabase
     .from("services")
     .select("signoz_service_name")
@@ -133,23 +131,19 @@ export async function runObserve(
     return knownServices.find((s) => values.has(s)) ?? null;
   };
 
-  // An alert only counts as DETECTING this fault if it is plausibly about it:
+  // An alert counts as detecting this fault only if it is plausibly about it:
   // the rule we expected, or a rule on the target or one of its callers.
+  // Without this test any unrelated firing rule claims the detection. Observed
+  // live: an errors experiment on product-catalog, which drove the target to
+  // 68.8% error rate and 983 error spans through frontend, was recorded as
+  // detected by frontend-web-high-p99-latency, a flapping latency rule on a
+  // different service whose p99 had actually gone down.
   //
-  // Without this, any unrelated rule that happened to be firing claimed the
-  // detection. Observed live: an errors experiment on product-catalog — which
-  // pushed the target's error rate to 68.8% and drove 983 error spans through
-  // frontend — was recorded as "detected" by frontend-web-high-p99-latency, a
-  // flapping LATENCY rule on a different service, while the p99 it watches had
-  // actually gone DOWN. That turns the product's central claim (did monitoring
-  // notice?) into a coin toss, and hides the real blind spot.
   // A telemetry-pipeline fault has no service to be about. The collector going
   // down leaves every service healthy and silent at once, so the only rule that
-  // can catch it watches ingestion volume across the whole account — and such a
-  // rule is named for the pipeline, not for a service, which means the subject
-  // test below would discard the one alert that actually detected the fault.
-  // For those experiments, and only those, an alert naming NO known service is
-  // treated as pipeline-level and therefore relevant.
+  // can catch it watches ingestion volume account-wide and is named for the
+  // pipeline rather than a service. For those experiments only, an alert naming
+  // no known service is treated as pipeline-level and therefore relevant.
   const template = templateForTarget(exp.action_type as ActionType, serviceName);
   const pipelineFault = template?.signal_lands_on === "pipeline";
 
@@ -162,7 +156,7 @@ export async function runObserve(
   };
 
   // Baseline: an equal-length window immediately before injection. Unfiltered
-  // so one query covers the target AND its callers — still Query 1 of 3, just
+  // so one query covers the target AND its callers, still Query 1 of 3, just
   // without the service predicate, rather than a query per service.
   const before = await queryTraceStats({
     startMs: startedMs - durationS * 1000,
@@ -171,7 +165,7 @@ export async function runObserve(
 
   // Poll active alerts across the window; keep the earliest firing that starts
   // at/after injection. An expected-name match always outranks an unrelated
-  // alert that happens to be flapping in the same window — otherwise a noisy
+  // alert that happens to be flapping in the same window, otherwise a noisy
   // neighbour claims the detection. Skipped in noWait mode (historical windows).
   let firstAlert: ActiveAlert | null = null;
   const noteAlerts = (alerts: ActiveAlert[]) => {
@@ -201,10 +195,10 @@ export async function runObserve(
 
   // Detection horizon. SigNoz's evaluator lags behind the data: measured live,
   // a 60s-window rule over an active fault reached `firing` 261s after
-  // injection — well after fault end. Stopping the poll at fault end + settle
+  // injection, well after fault end. Stopping the poll at fault end + settle
   // therefore misses genuinely-working alerts (they fire into an empty room a
   // minute later). So when the expected rule EXISTS, keep polling until the
-  // playbook's max_time_to_detect_s budget (plus a settle margin) — bailing out
+  // playbook's max_time_to_detect_s budget (plus a settle margin), bailing out
   // early the moment it fires. When it doesn't exist, nothing can fire by name:
   // keep the short window so a no-alert run doesn't idle for minutes.
   const maxTtdS = Number(exp.expected_detection.max_time_to_detect_s) || durationS;
@@ -230,7 +224,7 @@ export async function runObserve(
   // On a pipeline fault it has to: when ingestion stops, every SigNoz rule is
   // blind by construction (the query returns no series, so a threshold rule
   // has nothing to compare). The only thing that can notice is a watchdog
-  // running outside the telemetry pipeline — which FireDrill proposes and,
+  // running outside the telemetry pipeline, which FireDrill proposes and,
   // once approved, creates in n8n. A failed watchdog execution IS the alert,
   // so read those back and let one count as detection.
   //
@@ -278,7 +272,7 @@ export async function runObserve(
       error_count_before: pick(before, serviceName)?.errorCount ?? 0,
       error_count_during: pick(during, serviceName)?.errorCount ?? 0,
       // System-wide volume. `before`/`during` are already unfiltered, so this
-      // is a sum over rows we hold — see the note on ObservationFacts for why
+      // is a sum over rows we hold, see the note on ObservationFacts for why
       // a collector outage is invisible without it.
       total_spans_before: totalSpans(before),
       total_spans_during: totalSpans(during),
@@ -335,7 +329,7 @@ export async function runObserve(
 }
 
 // Build the per-caller before/during rows, busiest first, capped. Callers with
-// no traffic in either window are dropped — they add prompt noise, not signal.
+// no traffic in either window are dropped, they add prompt noise, not signal.
 function callerImpact(
   names: string[],
   before: Array<{ service: string }>,
@@ -374,19 +368,16 @@ function pick(stats: Array<{ service: string }>, name: string) {
     | undefined;
 }
 
-// The earliest watchdog failure at or after the injection, if any.
+// The earliest watchdog failure at or after the injection, if any. Executions
+// predating the fault are ignored for the same reason pre-existing firing alerts
+// are: an already-unhappy watchdog says nothing about the fault just injected.
 //
-// Executions that predate the fault are ignored for the same reason
-// pre-existing firing alerts are: a watchdog that was already unhappy tells us
-// nothing about the fault we just injected.
-//
-// Which workflows to look at comes from the DATABASE, not from a name we hope
-// matches. The Remediation Agent names each watchdog itself — the first real
-// one came out as "telemetry-ingestion-heartbeat", not the library default —
-// so looking it up by the default name found nothing and the run would have
-// missed a detection it had itself created one drill earlier. Every applied
-// create_watchdog records its n8n workflow id in `result`; that is the
-// authoritative list.
+// Which workflows to look at comes from the database, not from an assumed name.
+// The Remediation Agent names each watchdog itself, and the first real one came
+// out as "telemetry-ingestion-heartbeat" rather than the library default, so a
+// lookup by default name found nothing and would have missed a detection the
+// agent had created a drill earlier. Every applied create_watchdog records its
+// n8n workflow id in `result`, which is the authoritative list.
 async function firstWatchdogFiring(
   orgId: string,
   sinceMs: number,
@@ -425,7 +416,7 @@ function totalSpans(stats: Array<{ requestCount: number }>): number {
 }
 
 // How many services reported ANY span. A service with zero spans does not come
-// back as a zero row — it simply is not in the result — so this is a count of
+// back as a zero row, it simply is not in the result, so this is a count of
 // rows with traffic, which is exactly "who is still talking to us".
 function reportingServices(stats: Array<{ requestCount: number }>): number {
   return stats.filter((s) => (s.requestCount || 0) > 0).length;

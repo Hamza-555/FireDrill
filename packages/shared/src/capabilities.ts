@@ -27,7 +27,7 @@ export type Capabilities = z.infer<typeof Capabilities>;
 //
 // Recon learns names from traces; the runner acts on containers. Where those
 // disagree, a target resolved from one side is unfindable by the other. Kept
-// here so both sides read the same map — the runner imports it rather than
+// here so both sides read the same map, the runner imports it rather than
 // keeping its own copy.
 export const SERVICE_ALIASES: Record<string, string> = {
   "frontend-web": "frontend",
@@ -54,7 +54,7 @@ export function namesFor(service: string): string[] {
  * Two problems solved in one place, so nothing downstream has to think about
  * either. First, Docker and traces disagree on names ("frontend" vs
  * "frontend-web"), and an experiment must be stored against a real services row
- * — so the discovered name has to win. Second, the runner can see containers
+ *, so the discovered name has to win. Second, the runner can see containers
  * recon has never heard of (valkey-cart, astronomy-db emit no traces of their
  * own): they are genuinely breakable, but there is no service row to hang an
  * experiment on and no telemetry to measure the target side with, so they are
@@ -67,7 +67,7 @@ export function scopeToDiscovered(
   caps: Capabilities,
   discovered: string[],
 ): Capabilities {
-  // Several discovered names can collapse onto one container — the demo emits
+  // Several discovered names can collapse onto one container, the demo emits
   // both "frontend" and "frontend-web" for the container named "frontend". Take
   // the exact match when there is one, so the mapping is deterministic instead
   // of depending on the order the service rows came back in.

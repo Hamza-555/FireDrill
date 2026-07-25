@@ -9,7 +9,7 @@ import { useChaosSelection } from "./useChaosSelection";
 import { useAuditRun } from "./useAuditRun";
 
 /**
- * One-click Audit — THE primary CTA, rendered as a hero rather than a card.
+ * One-click Audit. THE primary CTA, rendered as a hero rather than a card.
  *
  * Pick which services to attack, which fault types to use (both default to
  * "everything eligible"), and how many experiments to run. The selection is
@@ -18,7 +18,7 @@ import { useAuditRun } from "./useAuditRun";
  * AT A TIME.
  *
  * We watch this run's row and jump to the first experiment's live timeline as
- * soon as the plan publishes it — the rest of the batch streams into the same
+ * soon as the plan publishes it, the rest of the batch streams into the same
  * run, with stage progress shown here. Role-gated to admin/operator (RLS
  * enforces it server-side too); a run injects real chaos.
  */
@@ -29,7 +29,7 @@ const COUNT_CHOICES = [1, 2, 3, 4, 6];
  * Rough wall-clock estimate, from the actual pipeline shape: ~45s of recon +
  * plan up front, then per experiment a 60s fault window plus ~45s of observe
  * polling, audit, and remediation, plus the 30s cooldown between runs.
- * Deliberately approximate — it's there to set expectations before someone
+ * Deliberately approximate, it's there to set expectations before someone
  * launches chaos, not to be a countdown.
  */
 function estimateMinutes(n: number): number {
@@ -47,7 +47,7 @@ export function RunAuditButton() {
 
   const canRun = currentOrg?.role === "admin" || currentOrg?.role === "operator";
 
-  // Live capability, snapshotted by the agent — so the choices here are exactly
+  // Live capability, snapshotted by the agent, so the choices here are exactly
   // what the runner will accept, not a guess from the service list. Shared with
   // the schedule editor so both offer the identical set.
   const { serviceOptions, actionOptions, runnablePairs, servicesInScope } =
@@ -57,7 +57,7 @@ export function RunAuditButton() {
 
   async function run() {
     if (!currentOrg || !session || running) return;
-    // The checkbox selection IS a playbook — the same shape a YAML playbook
+    // The checkbox selection IS a playbook, the same shape a YAML playbook
     // uses, so the agent has one code path for both.
     await launch({
       orgId: currentOrg.id,
@@ -74,7 +74,7 @@ export function RunAuditButton() {
 
   return (
     <section className="relative overflow-hidden rounded-2xl border border-accent/20 bg-surface/60 p-6 shadow-[0_0_80px_-30px_var(--color-accent)] backdrop-blur-sm">
-      {/* Ambient wash — makes the hero read as elevated without a heavy border. */}
+      {/* Ambient wash, so the hero reads as elevated without a heavy border. */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 opacity-70"
@@ -95,12 +95,12 @@ export function RunAuditButton() {
                   Autonomous audit
                 </div>
                 <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em]">
-                  Attack it before production does
+                  Run a drill
                 </h2>
                 <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted">
-                  The agent designs experiments inside your selection, injects
-                  each fault one at a time, and audits whether your monitoring
-                  actually noticed.
+                  The agent designs experiments within your selection, injects
+                  each fault one at a time, and records whether your monitoring
+                  noticed.
                 </p>
               </div>
 
@@ -125,12 +125,12 @@ export function RunAuditButton() {
               </div>
             </div>
 
-            {/* Blast radius, stated as a sentence before any controls — you
-                should know what you're about to do without decoding widgets. */}
+            {/* Blast radius as a sentence, before any controls, so what is
+                about to happen is readable without decoding widgets. */}
             <p className="mt-5 text-sm text-muted">
               {runnablePairs === 0 ? (
                 <span className="text-danger">
-                  That combination has no runnable experiment — widen the
+                  That combination has no runnable experiment. Widen the
                   selection.
                 </span>
               ) : (
@@ -177,7 +177,7 @@ export function RunAuditButton() {
   );
 }
 
-/** How many experiments the plan may produce — the playbook's max_experiments. */
+/** How many experiments the plan may produce, the playbook's max_experiments. */
 function CountPicker({
   value,
   onChange,
@@ -212,7 +212,7 @@ function CountPicker({
 }
 
 /**
- * Live stage readout. A run takes minutes, so a spinner alone reads as "hung" —
+ * Live stage readout. A run takes minutes, so a spinner alone reads as "hung"
  * naming the current stage in the stage's own color makes the wait legible, and
  * naming the agent that owns it makes the run read as a relay between five
  * specialists, which is what it actually is.
@@ -246,7 +246,7 @@ function RunProgress({
             )}
           </div>
           <p className="mt-1 text-sm text-muted">
-            Jumping to the live timeline — the remaining experiments run in
+            Jumping to the live timeline. The remaining experiments run in
             sequence after this one.
           </p>
         </div>

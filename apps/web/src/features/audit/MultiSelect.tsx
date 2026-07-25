@@ -6,7 +6,7 @@ export interface MultiSelectOption {
   label: string;
   /** Secondary line, e.g. what a fault does or a service's traffic. */
   hint?: string;
-  /** Disabled options stay visible with their reason — an empty list is a
+  /** Disabled options stay visible with their reason, an empty list is a
    *  worse answer than "here it is, and here's why you can't pick it". */
   disabled?: boolean;
   disabledReason?: string;
@@ -18,7 +18,7 @@ export interface MultiSelectOption {
  * The menu renders in a PORTAL, positioned with `fixed` from the trigger's
  * bounding rect. It has to: the trigger lives inside the audit hero
  * (`overflow-hidden`, to contain its glow) and inside playbook Cards
- * (`backdrop-blur`, which establishes a clipping context) — an absolutely
+ * (`backdrop-blur`, which establishes a clipping context), an absolutely
  * positioned menu would be clipped by either. A portal escapes both.
  *
  * Selection semantics: an EMPTY selection means "no constraint" (everything is

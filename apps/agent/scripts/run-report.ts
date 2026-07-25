@@ -15,7 +15,7 @@ const supabase = db();
 const { data: orgs, error } = await supabase.from("orgs").select("id, name");
 if (error) throw error;
 const org = orgs?.[0];
-if (!org) throw new Error("no org found — is the seed applied?");
+if (!org) throw new Error("no org found, is the seed applied?");
 
 const { id, slug, content_md } = await generateReport(org.id);
 

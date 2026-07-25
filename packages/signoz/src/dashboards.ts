@@ -1,4 +1,4 @@
-// SigNoz dashboards — WRITE path.
+// SigNoz dashboards. WRITE path.
 //
 // The second 06-remediate write differentiator (after create_alert): the agent
 // closes an *observability* gap by standing up the dashboard that would have
@@ -9,7 +9,7 @@
 //   GET    /api/v1/dashboards       -> { status, data: [ { id, data:{...} } ] }
 //   POST   /api/v1/dashboards       -> creates; returns { data: { id, data } }
 //   GET    /api/v1/dashboards/:id   -> full dashboard
-//   DELETE /api/v1/dashboards/:id   -> removes it (EMPTY body — client tolerates)
+//   DELETE /api/v1/dashboards/:id   -> removes it (EMPTY body, client tolerates)
 //
 // Key facts learned by probing (create a widget, read back what SigNoz stored):
 //  - The create body IS the dashboard object at top level (title, description,

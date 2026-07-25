@@ -5,36 +5,28 @@ import { RemediationActionType } from "./remediation";
 import type { RemediationActionType as RemediationActionTypeT } from "./remediation";
 import type { Capabilities } from "./capabilities";
 
-// ── Playbooks ─────────────────────────────────────────────────────────
+// Playbooks: what to attack, how, and what should notice.
 //
-// A Playbook is a declarative statement of "what should FireDrill attack, how,
-// and what should notice". It is the SINGLE representation behind three things
-// that would otherwise be built three times:
+// One representation behind three entry points, so they cannot drift: the
+// one-click audit's checkboxes (an ad-hoc playbook), a YAML file committed to a
+// repo (a saved playbook), and an LLM draft from a plain-English ask.
 //
-//   1. the one-click audit's service/experiment checkboxes  (an ad-hoc playbook)
-//   2. a hand-authored YAML playbook committed to a repo    (a saved playbook)
-//   3. an LLM-generated playbook from a plain-English ask   (a generated one)
+// The shape is Kubernetes-flavoured (apiVersion/kind/metadata/spec) so it reads,
+// diffs and reviews like config an SRE already knows. Everything is optional
+// except what cannot be defaulted, so the smallest useful playbook is a name and
+// a list of services.
 //
-// Shape is deliberately Kubernetes-flavoured (apiVersion/kind/metadata/spec):
-// SREs already know how to read, diff, review, and version this. Everything is
-// optional except what genuinely cannot be defaulted, so the smallest useful
-// playbook is a name plus a list of services.
+// Two planning modes, chosen by whether `spec.steps` is present:
 //
-// TWO PLANNING MODES, chosen by whether `spec.steps` is present:
+//   explicit  steps are listed, so expansion is deterministic: no LLM, same
+//             experiments every run. Use in CI and scheduled drills.
+//   ai        no steps, so the planner designs them, constrained to
+//             spec.targets.services x spec.plan.actions.
 //
-//   explicit — you listed the steps. Expansion is DETERMINISTIC: no LLM, no
-//              variance, same experiments every run. This is what you want in
-//              CI, in a scheduled drill, or in a demo you must not have
-//              surprise you.
-//   ai       — no steps, so the planner designs them, constrained to
-//              spec.targets.services × spec.plan.actions. You keep the "AI
-//              designs the attack" behaviour but bound the blast radius.
-//
-// SCOPE NOTE (CLAUDE.md hard rule): a playbook composes the SigNoz surface the
-// agent already has — the three typed queries (traces/logs/metrics) via
-// expected signals, alert rules by name, and the alert/dashboard write path via
-// the remediation policy. It deliberately does NOT introduce a query DSL; that
-// would be the "general query abstraction" the query-builder timebox forbids.
+// A playbook composes the SigNoz surface the agent already has: the three typed
+// queries via expected signals, alert rules by name, and the write path via the
+// remediation policy. It introduces no query DSL, which the query-builder
+// timebox in CLAUDE.md forbids.
 
 export const PLAYBOOK_API_VERSION = "firedrill/v1";
 
@@ -90,7 +82,7 @@ export const PlaybookStep = z.object({
   params: PlaybookStepParams.default({}),
   expect: PlaybookExpectation.default({}),
   hypothesis: z.string().optional(),
-  // Keep a step in the file but skip this run — better than commenting it out,
+  // Keep a step in the file but skip this run, better than commenting it out,
   // because it still reviews and diffs.
   skip: z.boolean().default(false),
 });
@@ -126,7 +118,7 @@ export type PlaybookExecution = z.infer<typeof PlaybookExecution>;
 //
 // Re-exported from ./remediation rather than restated. It WAS a second copy of
 // the same list, and a duplicated enum in this repo has drifted every single
-// time — the runner's wire contract silently rejected chaos actions the
+// time, the runner's wire contract silently rejected chaos actions the
 // planner was allowed to choose, for exactly this reason. One list, one place.
 export const RemediationAction = RemediationActionType;
 export type RemediationAction = RemediationActionTypeT;
@@ -137,7 +129,7 @@ export const PlaybookRemediation = z.object({
   // Which fix types may be proposed. Narrow this to keep a drill read-only in
   // spirit ("suggest, don't offer to write").
   allow: z.array(RemediationAction).default(["create_alert", "create_dashboard", "config_suggestion"]),
-  // Applying a fix to SigNoz ALWAYS requires human approval — this field exists
+  // Applying a fix to SigNoz ALWAYS requires human approval, this field exists
   // to make that explicit in the artifact, and is rejected if set to false.
   require_approval: z.literal(true).default(true),
 });
@@ -188,7 +180,7 @@ export function isExplicit(pb: Playbook): boolean {
 // ── Expansion ─────────────────────────────────────────────────────────
 //
 // Turn a playbook + what recon actually discovered into concrete experiments.
-// Deterministic and pure — no DB, no LLM, no network — so it is trivially
+// Deterministic and pure, no DB, no LLM, no network, so it is trivially
 // testable and the UI can preview exactly what a run will do before running it.
 
 export interface ExpandedExperiment {
@@ -202,7 +194,7 @@ export interface ExpandedExperiment {
 
 export interface ExpansionResult {
   experiments: ExpandedExperiment[];
-  /** Human-readable reasons things were dropped — surfaced, never silent. */
+  /** Human-readable reasons things were dropped, surfaced, never silent. */
   warnings: string[];
   /** Total seconds of injected fault across the expansion. */
   totalFaultSeconds: number;
@@ -212,7 +204,7 @@ export interface ExpansionResult {
  * Resolve `spec.targets` against live capability, then apply `exclude`.
  *
  * Harness containers (flagd, load-generator) are already absent from
- * caps.containers — the runner refuses them at the source rather than every
+ * caps.containers, the runner refuses them at the source rather than every
  * caller re-filtering a denylist it might forget to update.
  */
 export function resolveTargetServices(
@@ -229,7 +221,7 @@ export function resolveTargetServices(
 /**
  * Expand an explicit playbook into experiments. Each step fans out across its
  * resolved services, and every (service, action) pair is checked against the
- * Experiment Library — a step targeting a service that cannot take that fault
+ * Experiment Library, a step targeting a service that cannot take that fault
  * is dropped with a warning rather than dispatched to a runner that will
  * reject it. Guardrails are enforced here, before anything is injected.
  */
@@ -251,7 +243,7 @@ export function expandPlaybook(
 
     const template = templateFor(step.action);
     if (!template) {
-      warnings.push(`"${label}": unknown action "${step.action}" — dropped.`);
+      warnings.push(`"${label}": unknown action "${step.action}", dropped.`);
       continue;
     }
 
@@ -264,7 +256,7 @@ export function expandPlaybook(
       const missing = step.services.filter((s) => !liveSet.has(s));
       if (missing.length) {
         warnings.push(
-          `"${label}": ${missing.join(", ")} not discovered (or excluded) — skipped.`,
+          `"${label}": ${missing.join(", ")} not discovered (or excluded), skipped.`,
         );
       }
       services = step.services.filter((s) => liveSet.has(s));
@@ -276,11 +268,11 @@ export function expandPlaybook(
     const unsupported = services.filter((s) => !runnable.includes(s));
     if (unsupported.length) {
       warnings.push(
-        `"${label}": ${step.action} is not supported on ${unsupported.join(", ")} — dropped.`,
+        `"${label}": ${step.action} is not supported on ${unsupported.join(", ")}, dropped.`,
       );
     }
     if (!supported.length) {
-      warnings.push(`"${label}": no runnable target services — step produced nothing.`);
+      warnings.push(`"${label}": no runnable target services, step produced nothing.`);
       continue;
     }
 
@@ -316,7 +308,7 @@ export function expandPlaybook(
     }
   }
 
-  // Guardrails — enforced before injection, reported rather than thrown so the
+  // Guardrails, enforced before injection, reported rather than thrown so the
   // UI can preview the trimmed plan.
   const capped = experiments.slice(0, pb.spec.guardrails.max_experiments);
   if (capped.length < experiments.length) {
@@ -398,7 +390,7 @@ export type PlaybookDraft = z.infer<typeof PlaybookDraft>;
  */
 export function draftToPlaybook(input: z.input<typeof PlaybookDraft>): Playbook {
   const draft = PlaybookDraft.parse(input);
-  // Union of every service the steps touch — the document then states its own
+  // Union of every service the steps touch, the document then states its own
   // blast radius at the top rather than leaving it implied by the steps.
   const services = [...new Set(draft.steps.flatMap((s) => s.services))];
 
@@ -437,7 +429,7 @@ export function draftToPlaybook(input: z.input<typeof PlaybookDraft>): Playbook 
 /**
  * The ad-hoc playbook behind the one-click audit's checkboxes: attack these
  * services with these fault types, letting the planner design the specifics.
- * Selecting nothing means "no constraint" — the original one-click behaviour.
+ * Selecting nothing means "no constraint", the original one-click behaviour.
  */
 export function selectionPlaybook(input: {
   services: string[];

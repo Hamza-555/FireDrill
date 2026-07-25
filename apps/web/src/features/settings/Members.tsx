@@ -1,19 +1,14 @@
 // Who is in this organization, and who may let someone else in.
 //
-// Membership was previously SQL-only: rows inserted by hand, roles changed by
-// hand. That is not a workable answer once anyone can sign up, and it is a
-// strange gap in a product whose central safety story is "an operator has to
-// approve this".
-//
-// Invites are email-addressed rows, not emails. No SMTP, no service-role key
-// in the browser, no token to leak: an admin pre-authorises an address, and
+// Invites are email-addressed rows, not emails. No SMTP, no service-role key in
+// the browser, no token to leak: an admin pre-authorises an address and
 // `claim_org_invites()` attaches it the next time that person loads the app.
-// It works in both orders — invite first, or sign up first — which matters
-// because you cannot control which one a colleague does.
+// This works whether the invite or the sign-up comes first, which matters
+// because neither order can be enforced.
 //
-// Names come from `profiles`, mirrored out of auth.users by trigger, because
-// RLS rightly will not let the browser read the auth schema. Without it a
-// member list can prove three people exist and not say who.
+// Addresses come from `profiles`, mirrored out of auth.users by trigger, since
+// RLS will not let the browser read the auth schema. Without it a member list
+// can prove three people exist but not say who.
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
@@ -117,7 +112,7 @@ export function Members() {
         <SectionHeading
           title="Members"
           count={members.length}
-          hint="Roles are enforced by row-level security in Postgres, so changing one here changes what that person can actually do — not just what they can see."
+          hint="Roles are enforced by row-level security in Postgres, so changing one here changes what that person can do, not only what they can see."
         />
         <Card padded={false} className="divide-y divide-border">
           {members.map((m) => {
@@ -183,7 +178,7 @@ export function Members() {
           <SectionHeading
             title="Pending invites"
             count={invites.length}
-            hint="Claimed automatically the next time that address signs in — whether the account already exists or is made afterwards."
+            hint="Claimed automatically the next time that address signs in, whether the account already exists or is made afterwards."
           />
           <Card padded={false} className="divide-y divide-border">
             {invites.map((i) => (
@@ -231,7 +226,7 @@ function InviteForm({
     mutationFn: async () => {
       const { error } = await supabase.from("org_invites").insert({
         org_id: orgId,
-        // Stored lowercase because the claim matches lowercase — an invite to
+        // Stored lowercase because the claim matches lowercase, an invite to
         // Someone@Example.com must find someone@example.com.
         email: email.trim().toLowerCase(),
         role,
@@ -260,7 +255,7 @@ function InviteForm({
     <section className="space-y-4">
       <SectionHeading
         title="Invite someone"
-        hint="No email is sent — the invite attaches itself when they next sign in."
+        hint="No email is sent. The invite attaches itself when they next sign in."
       />
       <Card className="space-y-3">
         <div className="flex flex-wrap items-end gap-3">

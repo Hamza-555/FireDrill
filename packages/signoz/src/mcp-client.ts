@@ -1,4 +1,4 @@
-// MCP client for the SigNoz MCP server — an ADDITIVE SigNoz access path next to
+// MCP client for the SigNoz MCP server, an ADDITIVE SigNoz access path next to
 // the REST client in client.ts. Judging criterion #1 rewards MCP usage; recon
 // uses this to discover services via the `signoz_list_services` tool, making the
 // "MCP + Query Builder" story true while the three REST typed queries stay the
@@ -8,7 +8,7 @@
 //   Self-hosted (Foundry, the hackathon target): the signoz-mcp service on
 //     http://localhost:8000/mcp. Single instance, so only SIGNOZ-API-KEY.
 //   SigNoz Cloud: the hosted, multi-tenant endpoint
-//     https://mcp.<region>.signoz.cloud/mcp — additionally needs an X-SigNoz-Url
+//     https://mcp.<region>.signoz.cloud/mcp, additionally needs an X-SigNoz-Url
 //     header naming the tenant (learned by probing: 400 without it).
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -31,7 +31,7 @@ function mcpUrl(): string {
   }
   throw new Error(
     "SIGNOZ_MCP_URL is not set. Self-hosted SigNoz (Foundry) serves the MCP " +
-      "server at http://localhost:8000/mcp — set SIGNOZ_MCP_URL to it.",
+      "server at http://localhost:8000/mcp, set SIGNOZ_MCP_URL to it.",
   );
 }
 
@@ -100,7 +100,7 @@ function extractText(res: { content?: unknown }): string {
   return typeof content === "string" ? content : JSON.stringify(content ?? res);
 }
 
-// Discover services via MCP — recon's additive cross-check against the
+// Discover services via MCP, recon's additive cross-check against the
 // trace-derived topology. Response shape varies, so dig defensively.
 export async function listServicesViaMcp(timeRange = "30m"): Promise<string[]> {
   const data = await callSignozTool<Record<string, unknown>>(

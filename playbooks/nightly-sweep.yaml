@@ -1,7 +1,7 @@
 apiVersion: firedrill/v1
 kind: Playbook
 
-# AI mode: no `steps`, so the planner designs the experiments — but only inside
+# AI mode: no `steps`, so the planner designs the experiments, but only inside
 # the box this file draws. Use this for exploratory sweeps where you want
 # variety night to night; use an explicit playbook when you need the same
 # experiments every time.

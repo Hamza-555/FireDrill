@@ -1,6 +1,6 @@
 // Prove the SigNoz MCP integration end-to-end: connect to the hosted MCP
 // server, list its tools, and discover services via the signoz_list_services
-// tool — the same call recon makes.
+// tool, the same call recon makes.
 //
 //   pnpm --filter @firedrill/agent mcp
 import { config } from "dotenv";
@@ -14,7 +14,7 @@ const { listSignozMcpTools, listServicesViaMcp, closeMcp } = await import(
 
 console.log("Connecting to the SigNoz MCP server…");
 const tools = await listSignozMcpTools();
-console.log(`\n✅ connected — ${tools.length} tools exposed. Sample:`);
+console.log(`\n✅ connected, ${tools.length} tools exposed. Sample:`);
 console.log("  " + tools.slice(0, 10).join(", ") + " …");
 
 console.log("\nCalling signoz_list_services via MCP…");

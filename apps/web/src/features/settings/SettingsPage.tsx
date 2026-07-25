@@ -13,7 +13,7 @@ import { Members } from "./Members";
  * actually up.
  *
  * Connection health reads the same monitoring_state row the Monitoring page
- * uses — the agent polls SigNoz, n8n and the runner every minute and mirrors
+ * uses, the agent polls SigNoz, n8n and the runner every minute and mirrors
  * the result, because the browser holds none of those credentials. The agent's
  * OWN liveness is inferred from how fresh that row is: it is the process
  * writing it, so a stale row means nobody is home. That is a real signal, not
@@ -43,7 +43,7 @@ export function SettingsPage() {
       <section className="space-y-4">
         <SectionHeading title="You" />
         <Card className="space-y-3">
-          <Row label="Signed in as" value={session?.user.email ?? "—"} />
+          <Row label="Signed in as" value={session?.user.email ?? "-"} />
           <Row
             label="Role in this org"
             value={
@@ -52,7 +52,7 @@ export function SettingsPage() {
                   {currentOrg.role}
                 </Chip>
               ) : (
-                "—"
+                "-"
               )
             }
           />
@@ -92,7 +92,7 @@ export function SettingsPage() {
  *
  * Worth being precise about what "up" means here, because two of these are
  * inferred rather than pinged. The agent's status comes from the age of the
- * row itself — it is the writer, so a stale row IS the agent being down. The
+ * row itself, it is the writer, so a stale row IS the agent being down. The
  * other three were pinged by the agent at that same moment, which means when
  * the agent is down their status is unknown rather than bad, and the panel
  * says so instead of showing three confident red dots.
@@ -115,7 +115,7 @@ function Connections({ state }: { state: MonitoringState | null | undefined }) {
       detail: agentUp
         ? `Last check ${Math.max(0, Math.round(ageMs / 1000))}s ago`
         : s.updated_at
-          ? "No refresh in over 3 minutes — the agent is not running"
+          ? "No refresh in over 3 minutes, so the agent is not running"
           : "Has never reported",
       up: agentUp,
     },
@@ -125,19 +125,19 @@ function Connections({ state }: { state: MonitoringState | null | undefined }) {
         ? s.signoz.reachable
           ? `${s.signoz.rules.length} alert rule${s.signoz.rules.length === 1 ? "" : "s"}, ${s.signoz.firing.length} firing`
           : "Unreachable at the last check"
-        : "Unknown — the agent is the thing that checks",
+        : "Unknown, because the agent is what performs the check",
       up: agentUp ? s.signoz.reachable : null,
       href: s.signoz.url || undefined,
     },
     {
       name: "n8n",
       detail: !s.n8n.configured
-        ? "Not configured — watchdog remediation is unavailable"
+        ? "Not configured, so watchdog remediation is unavailable"
         : agentUp
           ? s.n8n.reachable
             ? `${s.n8n.workflows.length} workflow${s.n8n.workflows.length === 1 ? "" : "s"}`
             : "Unreachable at the last check"
-          : "Unknown — the agent is the thing that checks",
+          : "Unknown, because the agent is what performs the check",
       up: !s.n8n.configured ? null : agentUp ? s.n8n.reachable : null,
       href: s.n8n.configured ? s.n8n.url || undefined : undefined,
     },
@@ -148,8 +148,8 @@ function Connections({ state }: { state: MonitoringState | null | undefined }) {
           ? `${s.runner.attackable} attackable container${s.runner.attackable === 1 ? "" : "s"}` +
             (s.runner.project ? ` in "${s.runner.project}"` : "") +
             (s.runner.denied.length ? ` · ${s.runner.denied.length} refused as harness` : "")
-          : "Unreachable — no chaos can be injected"
-        : "Unknown — the agent is the thing that checks",
+          : "Unreachable, so no chaos can be injected"
+        : "Unknown, because the agent is what performs the check",
       up: agentUp ? s.runner.reachable : null,
     },
   ];
@@ -158,7 +158,7 @@ function Connections({ state }: { state: MonitoringState | null | undefined }) {
     <section className="space-y-4">
       <SectionHeading
         title="Connections"
-        hint="Mirrored by the agent once a minute — the browser holds none of these credentials."
+        hint="Mirrored by the agent once a minute. The browser holds none of these credentials."
         action={
           <Link
             to="/monitoring"

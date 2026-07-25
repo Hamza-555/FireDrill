@@ -68,7 +68,7 @@ function AgentCard({ agent, index }: { agent: AgentSpec; index: number }) {
           {agent.reasons ? (
             <span style={{ color }}>◆ reasons with Claude</span>
           ) : (
-            <span>○ deterministic — no model</span>
+            <span>○ deterministic, no model</span>
           )}
         </div>
       </div>

@@ -1,21 +1,15 @@
-// Structured, shareable resilience report (markdown) for one org.
+// Shareable resilience report in Markdown, for one org. No LLM: it aggregates
+// experiments, findings, applied remediations, detection events and AI spend,
+// then persists a `reports` row with an unguessable share_slug. The public
+// /r/:slug page reads that slug with no auth, through an RLS public-select
+// policy on reports.
 //
-// DETERMINISTIC — no LLM. It aggregates what the pipeline already produced
-// (experiments, findings, applied remediations, detection events, AI spend) and
-// renders a self-contained markdown document, then persists it as a `reports`
-// row with an unguessable share_slug. The public /r/:slug page reads that slug
-// with no auth (RLS: public select on reports), so the link is shareable.
-//
-// The headline it's built around — "attacked N times, found M blind spots,
-// fixed them in SigNoz, cost $X" — is the demo's closing artifact.
-//
-// SCOPE: pass an auditRunId and the report describes exactly that one-click
-// audit — its experiments, their findings, the fixes for those findings, the
-// dollars that run spent, and scorecards for the services it actually touched.
-// Without one it renders the all-time view for the org. Everything below flows
-// from the scoped experiment set, so every section agrees with every other:
-// the scorecard numbers add up against the findings printed under them, and the
-// cost is what this run cost — not the org's lifetime bill.
+// Scope: pass an auditRunId and the report covers exactly that run, meaning its
+// experiments, their findings, the fixes for those findings, that run's cost,
+// and scorecards for the services it touched. Without one it renders the
+// all-time view for the org. Every section derives from the same scoped
+// experiment set, so the scorecards agree with the findings printed under them
+// and the cost is the run's, not the org's lifetime bill.
 import { randomBytes } from "node:crypto";
 import { db } from "./lib/db";
 import { scoreFromFindings } from "./score";
@@ -32,7 +26,7 @@ export interface ReportOptions {
 }
 
 // A scorecard row, computed from the findings this report lists rather than
-// read off services.* — so a run report scores the run, not all of history.
+// read off services.*, so a run report scores the run, not all of history.
 interface ScorecardRow {
   name: string;
   tested: boolean;
@@ -164,7 +158,7 @@ export async function generateReport(
 
 // Scorecards for the services THIS report covers, scored from the findings THIS
 // report lists. Derived from the scoped experiment set, so services the run
-// never touched simply don't appear (rather than padding the table with "—"),
+// never touched simply don't appear (rather than padding the table with ", "),
 // and the numbers reconcile with the findings section below them.
 function buildScorecards(
   experiments: ExperimentRow[],
@@ -175,7 +169,7 @@ function buildScorecards(
   const expsByService = new Map<string, string[]>();
   for (const e of experiments) {
     if (!e.service_id) continue;
-    names.set(e.service_id, e.service?.name ?? "—");
+    names.set(e.service_id, e.service?.name ?? "-");
     const list = expsByService.get(e.service_id);
     if (list) list.push(e.id);
     else expsByService.set(e.service_id, [e.id]);
@@ -196,7 +190,7 @@ function buildScorecards(
     const svcFindings = ids.flatMap((id) => findingsByExp.get(id) ?? []);
     const b = scoreFromFindings(svcFindings);
     rows.push({
-      name: names.get(serviceId) ?? "—",
+      name: names.get(serviceId) ?? "-",
       tested,
       resilience_score: b.resilience_score,
       observability_score: b.observability_score,
@@ -255,18 +249,18 @@ function renderMarkdown(d: RenderInput): string {
   p(`## ${d.orgName}`);
   p(`_Generated ${new Date().toUTCString()}_`);
   p();
-  // State the scope up front — a run report and an all-time report look alike
+  // State the scope up front, a run report and an all-time report look alike
   // otherwise, and the numbers below mean different things.
   p(
     d.scoped
-      ? `**Scope:** one audit run — the ${stats.experiments} experiment${plural(stats.experiments)} ` +
+      ? `**Scope:** one audit run, the ${stats.experiments} experiment${plural(stats.experiments)} ` +
           `below, and only those. Costs and scores describe this run.`
-      : `**Scope:** all-time — every experiment FireDrill has run for this organization.`,
+      : `**Scope:** all-time, every experiment FireDrill has run for this organization.`,
   );
   p();
   p(
     `FireDrill autonomously attacked **${d.orgName}**'s infrastructure, audited ` +
-      `whether your observability caught each failure, and — with human approval — ` +
+      `whether your observability caught each failure, and, with human approval, ` +
       `fixed the gaps in SigNoz itself.`,
   );
   p();
@@ -281,7 +275,7 @@ function renderMarkdown(d: RenderInput): string {
   const costCell =
     stats.calls > 0
       ? `$${stats.totalCost.toFixed(2)} (${stats.totalTokens.toLocaleString()} tokens, ${stats.calls} call${plural(stats.calls)})`
-      : "—";
+      : "-";
   p(table(
     ["Metric", "Value"],
     [
@@ -302,15 +296,15 @@ function renderMarkdown(d: RenderInput): string {
       ["Service", "Resilience", "Observability"],
       d.scorecards.map((sv) => [
         sv.name,
-        sv.tested ? score(sv.resilience_score) : "—",
-        sv.tested ? score(sv.observability_score) : "—",
+        sv.tested ? score(sv.resilience_score) : "-",
+        sv.tested ? score(sv.observability_score) : "-",
       ]),
     ));
     p();
     p(
-      `_Scored from the findings below${d.scoped ? " — the faults **this run** exercised" : ""}: ` +
+      `_Scored from the findings below${d.scoped ? ", the faults **this run** exercised" : ""}: ` +
         `100 − severity weight per gap (critical 40, high 25, medium 12, low 5). ` +
-        `"—" means no experiment on that service reached measurement.${
+        `"-" means no experiment on that service reached measurement.${
           d.scoped
             ? " The service catalog shows each service's standing score across " +
               "every fault type tested, so it can differ where a service has " +
@@ -319,7 +313,7 @@ function renderMarkdown(d: RenderInput): string {
         }_`,
     );
   } else {
-    p(`_No services were exercised${d.scoped ? " by this run" : " yet — run recon"}._`);
+    p(`_No services were exercised${d.scoped ? " by this run" : " yet, run recon"}._`);
   }
   p();
 
@@ -331,7 +325,7 @@ function renderMarkdown(d: RenderInput): string {
   p(`### Observability blind spots`);
   p();
   if (blind.length) blind.forEach((f) => p(findingLine(f)));
-  else p(`_None — every simulated failure was detected. 🎉_`);
+  else p(`_None, every simulated failure was detected. 🎉_`);
   p();
   p(`### Resilience gaps`);
   p();
@@ -356,7 +350,7 @@ function renderMarkdown(d: RenderInput): string {
     p(table(
       ["Service", "Action", "Detected?", "Status"],
       d.experiments.map((e) => [
-        e.service?.name ?? "—",
+        e.service?.name ?? "-",
         "`" + e.action_type + "`",
         detectedCell(d.detectByExp.get(e.id)),
         e.status,
@@ -368,7 +362,7 @@ function renderMarkdown(d: RenderInput): string {
   p();
 
   p(`---`);
-  p(`_FireDrill — an AI red team for your infrastructure._`);
+  p(`_Generated by FireDrill._`);
   return out.join("\n");
 }
 
@@ -377,7 +371,7 @@ function bySeverity(a: FindingRow, b: FindingRow): number {
 }
 function findingLine(f: FindingRow): string {
   const first = (f.explanation_md ?? "").split("\n")[0];
-  return `- ${SEV_EMOJI[f.severity] ?? "•"} **${f.title}** _(${f.severity})_ — ${first}`;
+  return `- ${SEV_EMOJI[f.severity] ?? "•"} **${f.title}** _(${f.severity})_, ${first}`;
 }
 function appliedLine(r: RemediationRow): string {
   const res = r.result ?? {};
@@ -385,7 +379,7 @@ function appliedLine(r: RemediationRow): string {
     return `Created alert **${String(res.alert_name ?? "alert")}** in SigNoz.`;
   }
   if (r.action_type === "create_dashboard") {
-    const url = res.url ? ` — [open dashboard](${String(res.url)})` : "";
+    const url = res.url ? `, [open dashboard](${String(res.url)})` : "";
     return `Created dashboard **${String(res.dashboard_title ?? "dashboard")}** in SigNoz${url}.`;
   }
   return `Applied ${r.action_type}.`;
@@ -393,10 +387,10 @@ function appliedLine(r: RemediationRow): string {
 function detectedCell(detected: boolean | undefined): string {
   if (detected === true) return "✅ detected";
   if (detected === false) return "❌ missed";
-  return "—";
+  return "-";
 }
 function score(v: number | null): string {
-  if (v == null) return "—";
+  if (v == null) return "-";
   return `${Math.round(v)}/100`;
 }
 function plural(n: number): string {

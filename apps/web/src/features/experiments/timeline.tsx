@@ -4,7 +4,7 @@
 // Colors follow the app-wide contract (index.css): ember means a fault is
 // being injected, violet means the agent is reasoning, red means the monitoring
 // missed something. `alert_missed` is flagged `emphasis` because it is the
-// moment the product exists to produce — it should be impossible to skim past.
+// moment the product exists to produce, it should be impossible to skim past.
 
 export interface EventMeta {
   label: string;
@@ -67,7 +67,7 @@ export function summarizeEvent(type: string, body: Record<string, unknown>): str
   const b = body as Record<string, any>;
   switch (type) {
     case "planned":
-      return `${b.action_type ?? "?"} on ${b.service ?? "?"} — ${b.hypothesis ?? ""}`;
+      return `${b.action_type ?? "?"} on ${b.service ?? "?"}: ${b.hypothesis ?? ""}`;
     case "injected":
       return b.ok === false
         ? `injection failed: ${b.error ?? "unknown"}`
@@ -79,19 +79,19 @@ export function summarizeEvent(type: string, body: Record<string, unknown>): str
       const target = `${p99}, ${err}, ${i.error_log_count_during ?? 0} error logs`;
 
       // Telemetry blackout beats every other line. When the whole system stops
-      // reporting at once, the per-service numbers are not just uninteresting —
+      // reporting at once, the per-service numbers are not just uninteresting
       // they are actively misleading, because "0% errors" is what perfect
       // health and total blindness both look like.
       const spansBefore = Number(i.total_spans_before ?? 0);
       const spansDuring = Number(i.total_spans_during ?? 0);
       if (spansBefore > 0 && spansDuring < spansBefore * 0.25) {
         return (
-          `telemetry blackout — ${fmt(spansBefore)} → ${fmt(spansDuring)} spans across the system, ` +
+          `telemetry blackout: ${fmt(spansBefore)} → ${fmt(spansDuring)} spans across the system, ` +
           `${i.services_reporting_before ?? 0} → ${i.services_reporting_during ?? 0} services still reporting`
         );
       }
 
-      // Some faults barely register on the service they hit — killing a
+      // Some faults barely register on the service they hit, killing a
       // container makes it stop emitting, and a proxy-served delay leaves its
       // spans untouched. Without the upstream line those runs read as "nothing
       // happened", when the callers are where the outage actually showed.
@@ -115,7 +115,7 @@ export function summarizeEvent(type: string, body: Record<string, unknown>): str
       return `${b.alert_name ?? "alert"} fired in ${b.time_to_detect_s ?? "?"}s${b.matched_expected_alert ? " (as expected)" : ""}`;
     case "alert_missed":
       return b.expected_alert_name
-        ? `expected "${b.expected_alert_name}" to fire — nothing did. This is a blind spot.`
+        ? `expected "${b.expected_alert_name}" to fire, nothing did. This is a blind spot.`
         : "nothing in your monitoring noticed. This is a blind spot.";
     case "remediation_applied":
       return `${b.detail ?? "applied"}`;
@@ -137,5 +137,5 @@ function compact(body: Record<string, unknown>): string {
     .filter(([, v]) => v !== null && typeof v !== "object")
     .slice(0, 4)
     .map(([k, v]) => `${k}: ${v}`);
-  return parts.join(" · ") || "—";
+  return parts.join(" · ") || "-";
 }

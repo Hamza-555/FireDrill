@@ -22,7 +22,7 @@ export function connectionString(): string {
         "It is the direct Postgres connection string, NOT the API URL. Supabase\n" +
         "dashboard → Connect → Session pooler (or Direct connection). It looks like:\n" +
         "  postgresql://postgres.<ref>:<password>@<host>:5432/postgres\n\n" +
-        "Add it to .env. It contains your database password — .env is gitignored.",
+        "Add it to .env. It contains your database password, .env is gitignored.",
     );
   }
   return url;
@@ -31,7 +31,7 @@ export function connectionString(): string {
 // Verify the certificate chain if we can, and fall back only if the server
 // presents one Node cannot verify (Supabase's direct-connection endpoints use
 // their own CA; the poolers use a public one). The fallback is still an
-// encrypted connection — it just stops authenticating the server — so it is
+// encrypted connection, it just stops authenticating the server, so it is
 // worth warning about rather than defaulting to silently.
 export async function connect(): Promise<Client> {
   const url = connectionString();

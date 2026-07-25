@@ -1,4 +1,4 @@
-// Stage 05 — AUDIT: turn the observation facts into findings.
+// Stage 05. AUDIT: turn the observation facts into findings.
 //
 // This is where judgment happens. 04-observe recorded facts (impact + whether
 // anything alerted); 05-audit asks the LLM to classify them into resilience
@@ -62,7 +62,7 @@ export async function runAudit(experimentId: string): Promise<AuditResult> {
 
   const facts = extractFacts((events ?? []) as EventRow[]);
   if (!facts) {
-    throw new Error("audit: no observation facts on the timeline — run observe first");
+    throw new Error("audit: no observation facts on the timeline, run observe first");
   }
 
   await supabase
@@ -142,7 +142,7 @@ function extractFacts(events: EventRow[]): Facts | null {
 }
 
 // The caller guidance below is load-bearing for most faults and actively
-// harmful for a pipeline fault, where there ARE no caller rows — so the prompt
+// harmful for a pipeline fault, where there ARE no caller rows, so the prompt
 // is built per experiment rather than being one static string.
 //
 // Observed live on the first collector-outage run: with `callers: []` and every
@@ -159,14 +159,14 @@ findings.
 
 EVERY NUMBER YOU CITE MUST APPEAR IN THE FACTS BELOW. Do not estimate, infer,
 or carry over figures from other experiments. If a number you would like to
-quote is not in the facts, it was not measured — say that it was not measured
+quote is not in the facts, it was not measured, say that it was not measured
 rather than supplying a plausible value. A finding built on an invented number
 is worse than no finding, because someone will act on it.
 
 Two kinds of finding:
 - "resilience_gap": the system handled the fault badly (errors spiked, latency
   blew out, no graceful degradation).
-- "observability_gap": the fault was poorly observed — most importantly, NO
+- "observability_gap": the fault was poorly observed, most importantly, NO
   ALERT FIRED when one should have, or detection was far too slow.
 
 For each finding give a severity (critical/high/medium/low), a short title, a
@@ -174,15 +174,15 @@ plain-English explanation in markdown, and evidence (the measured numbers,
 whether an alert fired, time-to-detect). Be precise and cite the actual values.
 
 If the fault caused clear impact but no alert fired, that is at least a HIGH
-observability_gap — it is the core thing we look for. If the system shrugged off
+observability_gap, it is the core thing we look for. If the system shrugged off
 the fault and monitoring caught it, say so and produce few or no findings.
 
-When no alert fired, the facts tell you WHICH failure it was — name it:
+When no alert fired, the facts tell you WHICH failure it was, name it:
 - expected rule DOES NOT EXIST in SigNoz -> missing coverage; the fix is to
   create the alert.
 - expected rule EXISTS but never fired -> broken coverage; its condition cannot
   see this fault (wrong signal, wrong severity filter, threshold too high).
-  Never claim "no alert existed" in this case — say the rule exists and why it
+  Never claim "no alert existed" in this case, say the rule exists and why it
   likely stayed silent, citing the measured numbers.
 
 Read the raw counts, not just the rates: "0 of 4 requests failed" is weak
@@ -195,7 +195,7 @@ ${
 application stayed healthy throughout and every service stopped reporting at
 the same moment. Judge it ONLY on the system-wide telemetry line. Specifically:
   - There are no caller rows, and there is no per-service breakdown. That is
-    not missing data to be worked around — it is the finding. Do not describe
+    not missing data to be worked around, it is the finding. Do not describe
     any individual service's errors, requests or latency; none were measured.
   - The target is the collector, which emits no traces of its own, so its
     numbers are zero before AND during. That is not evidence of anything.
@@ -203,7 +203,7 @@ the same moment. Judge it ONLY on the system-wide telemetry line. Specifically:
     count, so every count-above rule stays silent and every dashboard reads
     green. Not noticing is the failure.
   - The only rule that can catch this watches ingestion volume itself and fires
-    when volume DROPS. A resilience_gap is usually the wrong call here — the
+    when volume DROPS. A resilience_gap is usually the wrong call here, the
     system was resilient; the monitoring was not.`
       : `SOME FAULTS ARE INVISIBLE ON THE SERVICE THEY HIT. Always compare the target's
 numbers against the caller rows and judge impact on wherever the signal
@@ -214,21 +214,25 @@ actually landed. Two shapes to recognise:
   - An injected delay served by a proxy in front of the target leaves the
     target's own latency flat while the caller's p99 jumps.
 In both cases monitoring that watches only the target's own error rate or
-latency is the blind spot — say so, and name the service where the signal
+latency is the blind spot, say so, and name the service where the signal
 really appeared.
 
 WATCH THE SYSTEM-WIDE TELEMETRY LINE. One service going quiet is an outage of
 that service. EVERY service going quiet at once, while nothing is reported
 broken, is a telemetry-pipeline failure: the application is fine and the
 monitoring has gone blind. That is the most severe observability_gap there is,
-because in that state NO application alert can fire — there is nothing left to
-count — and every dashboard reads as healthy. Do not describe it as "no impact"
+because in that state NO application alert can fire, there is nothing left to
+count, and every dashboard reads as healthy. Do not describe it as "no impact"
 and do not propose an application alert for it; the only rule that can catch it
 watches ingestion volume itself and fires when volume DROPS.`
   }
 
 Be terse: produce AT MOST 2 findings, keep each title under ~8 words and each
-explanation to 1-2 sentences. Prefer a few sharp findings over many weak ones.`;
+explanation to 1-2 sentences. Prefer a few sharp findings over many weak ones.
+
+Write plainly. Use ordinary punctuation only: commas, colons, semicolons and
+full stops. Never use em dashes or en dashes. State what was measured rather
+than selling the conclusion.`;
 }
 
 function buildUserPrompt(exp: ExperimentRow, facts: Facts): string {
@@ -238,7 +242,7 @@ function buildUserPrompt(exp: ExperimentRow, facts: Facts): string {
 
   // How this fault is KNOWN to behave, from the library. Without it the audit
   // reasons from first principles about what a fault "should" do and reaches
-  // confident wrong conclusions — observed live: it declared that a 50% error
+  // confident wrong conclusions, observed live: it declared that a 50% error
   // injection "never reached the service" when the flag is a boolean whose
   // measured yield is ~4%, and treated a killed container's zero error rate as
   // evidence of health rather than of it having stopped emitting.
@@ -249,15 +253,15 @@ function buildUserPrompt(exp: ExperimentRow, facts: Facts): string {
   const mechanics = template
     ? `
 
-BACKGROUND ON THIS CLASS OF FAULT — from earlier, unrelated runs. Use it to
+BACKGROUND ON THIS CLASS OF FAULT, from earlier, unrelated runs. Use it to
 interpret this experiment's numbers. Any figure appearing here is from a
 DIFFERENT experiment: never repeat one as a result of this one.
   mechanism:        ${template.mechanism}
   signal lands on:  ${template.signal_lands_on}${
     template.signal_lands_on === "callers"
-      ? " — the target goes QUIET by design; its own flat error rate is NOT evidence the fault failed"
+      ? ", the target goes QUIET by design; its own flat error rate is NOT evidence the fault failed"
       : template.signal_lands_on === "pipeline"
-        ? " — the telemetry system ITSELF is the casualty. No service is broken and none can be: judge this on the system-wide totals below, never on the target's own numbers, which are empty by design"
+        ? ", the telemetry system ITSELF is the casualty. No service is broken and none can be: judge this on the system-wide totals below, never on the target's own numbers, which are empty by design"
         : ""
   }${template.observed_reality ? `\n  seen previously:  ${template.observed_reality}` : ""}
 
@@ -279,7 +283,7 @@ Measured impact
   error logs (ERROR/FATAL severity) during: ${i.error_log_count_during ?? 0}
 ${callerLines(i.callers, template?.signal_lands_on === "pipeline")}${telemetryLines(i)}
 Detection
-  alert fired: ${facts.detection.alert_fired ? `YES — ${d.alert_name ?? "?"} in ${d.time_to_detect_s ?? "?"}s (matched expected: ${d.matched_expected_alert ?? false})` : "NO alert fired"}
+  alert fired: ${facts.detection.alert_fired ? `YES, ${d.alert_name ?? "?"} in ${d.time_to_detect_s ?? "?"}s (matched expected: ${d.matched_expected_alert ?? false})` : "NO alert fired"}
   expected rule in SigNoz: ${describeRuleExistence(d.expected_alert_exists, ed.expected_alert_name)}
 
 Produce the findings.`;
@@ -292,7 +296,7 @@ function callerLines(callers: unknown, pipelineFault = false): string {
   // reasoning: it is not an entry point, it is out of band. Nothing calls it
   // over HTTP and no per-service impact exists to be found.
   if (pipelineFault) {
-    return "\nCallers of this service: not applicable — the collector is out of band, and no per-service impact was measured for this fault. Do not describe any.\n";
+    return "\nCallers of this service: not applicable, the collector is out of band, and no per-service impact was measured for this fault. Do not describe any.\n";
   }
   if (!rows.length) return "\nCallers of this service: none known (entry point).\n";
   const body = rows
@@ -333,7 +337,7 @@ function describeRuleExistence(
   if (!name) return "no specific rule was expected";
   if (exists === true) return `"${name}" EXISTS but did not fire`;
   if (exists === false) return `"${name}" DOES NOT EXIST`;
-  return `"${name}" — existence unknown`;
+  return `"${name}", existence unknown`;
 }
 
 function num(v: unknown): string {

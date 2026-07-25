@@ -1,4 +1,4 @@
--- 0015: schedules — recurring drills, configured from the UI.
+-- 0015: schedules, recurring drills, configured from the UI.
 --
 -- "It attacked our system 14 times last night" is the product's own claim about
 -- itself, and until now it was aspirational: every drill needed someone to
@@ -12,8 +12,8 @@
 -- Adding the interval to the previous due time (rather than to `now`) keeps the
 -- anchor, so a nightly drill stays at 2am instead of drifting later each run.
 --
--- The agent executes these by INSERTing an audit_runs row — the same row the
--- one-click button writes — so a scheduled drill and a manual one travel the
+-- The agent executes these by INSERTing an audit_runs row, the same row the
+-- one-click button writes, so a scheduled drill and a manual one travel the
 -- identical code path. There is no second orchestrator to keep in sync.
 create table public.schedules (
   id uuid primary key default gen_random_uuid(),

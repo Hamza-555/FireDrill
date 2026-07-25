@@ -1,9 +1,9 @@
--- 0009: playbooks — declarative "what to attack, how, and what should notice".
+-- 0009: playbooks, declarative "what to attack, how, and what should notice".
 --
 -- One representation serves three surfaces: the one-click audit's service /
 -- experiment checkboxes (an ad-hoc playbook), a hand-authored YAML playbook,
 -- and an LLM-generated one. See packages/shared/src/playbook.ts for the schema
--- these jsonb columns hold — zod validates on the way in and on the way out.
+-- these jsonb columns hold, zod validates on the way in and on the way out.
 
 -- ── audit_runs: what this run was asked to do, and how far it got ──
 -- playbook: the resolved Playbook document driving the run. Null for legacy

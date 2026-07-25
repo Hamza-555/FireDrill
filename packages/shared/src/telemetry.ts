@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ActionType } from "./experiment";
 
-// DB row: ai_spend — rolled up from gen_ai.* spans per agent LLM call.
+// DB row: ai_spend, rolled up from gen_ai.* spans per agent LLM call.
 // org_id is carried explicitly so spend is RLS-scoped even when the call isn't
 // tied to an experiment (experiment_id null, e.g. report generation).
 export const AiSpend = z.object({
@@ -29,7 +29,7 @@ export const GENAI_ATTR = {
   COST_USD: "firedrill.gen_ai.cost.usd",
   PIPELINE_STAGE: "firedrill.pipeline.stage",
   // Which of the five agents made the call. Redundant with PIPELINE_STAGE
-  // today — it is derived from it — but it is the label a human wants on a
+  // today, it is derived from it, but it is the label a human wants on a
   // chart. "Audit Agent spent $0.21" reads; "05-audit spent $0.21" needs a
   // decoder ring, and the stage filename is an implementation detail that
   // should be free to change without breaking someone's dashboard.

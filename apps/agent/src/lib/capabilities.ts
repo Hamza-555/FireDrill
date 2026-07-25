@@ -1,7 +1,7 @@
 // Live capability, fetched from the runner and cached for the web app.
 //
 // The runner is the only component that can answer "what can we actually break
-// right now" — it holds the Docker connection and reads the demo's flag file.
+// right now", it holds the Docker connection and reads the demo's flag file.
 // The agent asks it at plan time (authoritative), and snapshots the answer into
 // system_capabilities so the web can render the same picture without ever
 // talking to the runner.
@@ -13,7 +13,7 @@ import {
 import { db } from "./db";
 
 function runnerUrl(): string {
-  // 127.0.0.1, not localhost — on Windows the latter resolves to IPv6 ::1 first
+  // 127.0.0.1, not localhost, on Windows the latter resolves to IPv6 ::1 first
   // and can miss an IPv4-bound runner.
   return process.env.RUNNER_URL ?? "http://127.0.0.1:4100";
 }
@@ -23,7 +23,7 @@ function runnerUrl(): string {
  *
  * Deliberately throws rather than returning a guess. A stale or invented
  * capability list is how the planner ends up designing experiments against
- * services that are stopped, renamed, or were never flag-backed — which then
+ * services that are stopped, renamed, or were never flag-backed, which then
  * fail at injection, after the run has already been announced on the timeline.
  * If the runner is down there is nothing to run anyway.
  */
@@ -35,7 +35,7 @@ export async function fetchCapabilities(): Promise<CapabilitiesT> {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     throw new Error(
-      `capabilities: runner unreachable at ${url} (${message}) — is it running? ` +
+      `capabilities: runner unreachable at ${url} (${message}), is it running? ` +
         `\`turbo run dev\` starts it.`,
     );
   }
@@ -61,7 +61,7 @@ export async function refreshCapabilities(
     },
     { onConflict: "org_id" },
   );
-  // A failed cache write must not fail the run — the caller already has the
+  // A failed cache write must not fail the run, the caller already has the
   // live answer, and the cache only affects what the web renders.
   if (error) {
     console.warn(`capabilities: could not cache (${error.message})`);

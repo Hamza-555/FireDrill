@@ -5,7 +5,7 @@
 //   pnpm --filter @firedrill/agent playbook <file> --save    # add to library
 //
 // Default is DRY RUN: it validates the file, resolves it against the live
-// service catalog, and prints exactly what would happen — injecting nothing.
+// service catalog, and prints exactly what would happen, injecting nothing.
 // You have to ask for --run. A playbook that is valid YAML but matches zero
 // live services exits non-zero rather than reporting a cheerful nothing.
 import { config } from "dotenv";
@@ -21,7 +21,7 @@ const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
  * `pnpm --filter` runs with cwd set to the package directory, so a path typed
  * relative to the repo root ("playbooks/x.yaml") would not resolve. Try the
  * directory the user actually typed the command in (pnpm exports INIT_CWD),
- * then cwd, then the repo root — so the documented command works from anywhere.
+ * then cwd, then the repo root, so the documented command works from anywhere.
  */
 function resolvePlaybookPath(p: string): string {
   if (isAbsolute(p)) return p;
@@ -58,7 +58,7 @@ const supabase = db();
 const { data: orgs, error } = await supabase.from("orgs").select("id, name");
 if (error) throw error;
 const org = orgs?.[0];
-if (!org) throw new Error("no org found — is the seed applied?");
+if (!org) throw new Error("no org found, is the seed applied?");
 
 const { playbook } = await loadPlaybookFile(resolvePlaybookPath(file));
 const caps = await discoveredCapabilities(org.id);
@@ -78,8 +78,8 @@ if (flags.has("--save")) {
 
 if (flags.has("--run")) {
   const runId = await launchPlaybook(org.id, playbook);
-  console.log(`launched audit run ${runId} — the agent server picks it up now.`);
+  console.log(`launched audit run ${runId}, the agent server picks it up now.`);
   console.log("(the agent must be running: pnpm --filter @firedrill/agent start)");
 } else {
-  console.log("dry run — pass --run to execute, --save to add to the library.");
+  console.log("dry run, pass --run to execute, --save to add to the library.");
 }

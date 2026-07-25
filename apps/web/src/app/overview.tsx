@@ -71,7 +71,7 @@ function useOverview(orgId: string | undefined) {
           action_type: e.action_type,
           status: e.status,
           created_at: e.created_at,
-          service_name: e.service?.name ?? "—",
+          service_name: e.service?.name ?? "-",
         })),
       };
     },
@@ -85,7 +85,7 @@ export function OverviewPage() {
   return (
     <Page
       title="Overview"
-      subtitle="FireDrill continuously attacks your infrastructure to verify your observability before production does."
+      subtitle="Chaos experiments against your services, and an audit of whether your monitoring noticed."
     >
       {(isLoading || loading) && <Note>Loading…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
@@ -141,7 +141,7 @@ export function OverviewPage() {
               />
               {data.recent.length === 0 ? (
                 <Note icon="◉">
-                  No experiments yet — run an audit above and the agent will
+                  No experiments yet. Run an audit above and the agent will
                   design its first one from your topology.
                 </Note>
               ) : (
@@ -214,7 +214,7 @@ function Figure({
   );
 }
 
-/** Short relative time — "3m ago" scans faster than a full locale timestamp. */
+/** Short relative time, "3m ago" scans faster than a full locale timestamp. */
 function relativeTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
   const mins = Math.floor(diff / 60000);

@@ -1,4 +1,4 @@
-// Playbook I/O — load, validate, preview, save, and launch playbooks.
+// Playbook I/O, load, validate, preview, save, and launch playbooks.
 //
 // A playbook is a YAML file an SRE writes, reviews, and commits (see
 // packages/shared/src/playbook.ts for the schema and playbooks/*.yaml for
@@ -38,7 +38,7 @@ export function parsePlaybook(text: string, source = "<string>"): LoadedPlaybook
     raw = parseYaml(text);
   } catch (err) {
     const m = err instanceof Error ? err.message : String(err);
-    throw new Error(`${source}: not valid YAML — ${m}`);
+    throw new Error(`${source}: not valid YAML, ${m}`);
   }
   if (raw === null || typeof raw !== "object") {
     throw new Error(`${source}: expected a YAML mapping at the top level`);
@@ -103,7 +103,7 @@ export function previewPlaybook(
   const warnings: string[] = [];
 
   if (!caps.containers.length) {
-    warnings.push("Service catalog is empty — run recon first.");
+    warnings.push("Service catalog is empty, run recon first.");
   }
   if (!targets.length) {
     warnings.push(
@@ -136,7 +136,7 @@ export function previewPlaybook(
 
   const blocked = Object.keys(runnable).length
     ? null
-    : "no runnable (service, fault) combination — the planner would have nothing to choose from";
+    : "no runnable (service, fault) combination, the planner would have nothing to choose from";
 
   return { mode: "ai", targets, warnings, expansion: null, runnable, blocked };
 }
@@ -147,14 +147,14 @@ export function formatPreview(pb: Playbook, p: PlaybookPreview): string {
   out.push(`playbook: ${pb.metadata.name}  (${p.mode} mode)`);
   if (pb.metadata.description) out.push(`  ${pb.metadata.description}`);
   out.push("");
-  out.push(`target services (${p.targets.length}): ${p.targets.join(", ") || "—"}`);
+  out.push(`target services (${p.targets.length}): ${p.targets.join(", ") || "-"}`);
 
   if (p.mode === "explicit" && p.expansion) {
     out.push("");
     out.push(`experiments (${p.expansion.experiments.length}):`);
     p.expansion.experiments.forEach((e, i) => {
       const d = e.expected_detection;
-      out.push(`  [${i + 1}] ${e.service_name} — ${e.action_type}  (${e.step_name})`);
+      out.push(`  [${i + 1}] ${e.service_name}, ${e.action_type}  (${e.step_name})`);
       out.push(`      params: ${JSON.stringify(e.params)}`);
       out.push(
         `      expect: ${d.should_alert ? `${d.expected_alert_name ?? "(any alert)"} within ${d.max_time_to_detect_s}s` : "NO alert (documented blind spot)"} via ${d.expected_signals.join("/")}`,
@@ -169,7 +169,7 @@ export function formatPreview(pb: Playbook, p: PlaybookPreview): string {
     out.push("");
     out.push("planner may choose from:");
     const entries = Object.entries(p.runnable);
-    if (!entries.length) out.push("  — nothing");
+    if (!entries.length) out.push(", nothing");
     for (const [action, list] of entries) {
       out.push(`  ${action}: ${list.join(", ")}`);
     }
@@ -202,7 +202,7 @@ export function formatPreview(pb: Playbook, p: PlaybookPreview): string {
 
 /**
  * Launch a playbook by inserting an audit_runs row. The agent server picks it
- * up over Realtime exactly like a UI click — one execution path, not two.
+ * up over Realtime exactly like a UI click, one execution path, not two.
  */
 export async function launchPlaybook(
   orgId: string,

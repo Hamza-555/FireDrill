@@ -1,4 +1,4 @@
-// flagd-based fault injection — the mechanism behind the `errors` and `latency`
+// flagd-based fault injection, the mechanism behind the `errors` and `latency`
 // actions.
 //
 // The OpenTelemetry demo ships feature flags that induce real failures
@@ -8,7 +8,7 @@
 // by restoring it. Verified live: flipping adFailure raises the service's error
 // rate in SigNoz within a reload cycle.
 //
-// This is safer and more realistic than external fault injection — the failures
+// This is safer and more realistic than external fault injection: the failures
 // are the demo's own, exactly what its authors intended for chaos testing.
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -25,7 +25,7 @@ function flagFilePath(): string {
 // ── Crash-durable restore ─────────────────────────────────────────
 //
 // Reverts live in this process's memory (a setTimeout), so a runner that dies
-// mid-experiment cannot run them. For defaultVariant that is recoverable — boot
+// mid-experiment cannot run them. For defaultVariant that is recoverable, boot
 // resets every known chaos flag to "off". Targeting rules are NOT: they are the
 // demo's own config, and a lost one is silent, permanent damage to the target
 // system that no reset could reconstruct.
@@ -74,7 +74,7 @@ export function setFlagVariant(flag: string, variant: string): ActionResult {
   // on a flag that has one is a silent no-op. Observed live: productCatalogFailure
   // ships targeting that returns "off" down BOTH branches
   //   if product_id == "OLJCESPC7Z" then "off" else "off"
-  // so the fault injected cleanly, reported success, and changed nothing — the
+  // so the fault injected cleanly, reported success, and changed nothing, the
   // measured impact was 0 error spans out of 368 requests. Suspend the rule for
   // the duration and restore it verbatim, so the variant we set is the variant
   // that applies. Only one demo flag has targeting today, but this is handled
@@ -167,13 +167,13 @@ export function injectErrors(target: string, errorRate = 0.5): ActionResult {
   const result = setFlagVariant(spec.flag, variant);
 
   // Say so when the requested rate is not what gets applied. Boolean flags have
-  // no rate at all — adFailure is on/off and yields roughly 4% of requests, not
+  // no rate at all, adFailure is on/off and yields roughly 4% of requests, not
   // whatever was asked for. Silently dropping the parameter let the planner
   // write "injecting a 50% error rate" hypotheses that the audit then judged
   // against, producing confident nonsense about a fault that never happened at
   // that magnitude.
   if (!spec.percent) {
-    result.detail += ` (on/off flag — requested rate ${Math.round(errorRate * 100)}% does not apply)`;
+    result.detail += ` (on/off flag, requested rate ${Math.round(errorRate * 100)}% does not apply)`;
   }
   return result;
 }
@@ -209,7 +209,7 @@ export function flagCapabilities(): {
 // Clear every chaos flag we know how to set.
 //
 // Reverts are scheduled in-process with setTimeout, so if the runner dies mid
-// experiment — crash, Ctrl+C, a restart to pick up new code — the revert dies
+// experiment (crash, Ctrl+C, a restart to pick up new code) the revert dies
 // with it and the flag stays flipped. That is silent and expensive: it leaves
 // the target system permanently faulted, poisons the baseline of every later
 // experiment (a fault already on reads as "no change"), and can hold an alert
@@ -231,7 +231,7 @@ export function resetAllChaosFlags(): string[] {
   // before the defaultVariant sweep: the sidecar holds the flag's ORIGINAL
   // default too, and restoring the rule is what actually re-arms the demo's own
   // behaviour. Unlike a flipped variant, a lost targeting rule is unrecoverable
-  // by any amount of resetting — the sidecar is the only copy.
+  // by any amount of resetting, the sidecar is the only copy.
   const saved = readSaved();
   for (const [flag, entry] of Object.entries(saved)) {
     try {

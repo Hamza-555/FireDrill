@@ -1,17 +1,13 @@
-// The five agents, and which part of the pipeline each one is.
+// The five agents, and which part of the pipeline each one owns.
 //
-// FireDrill is not one model in a loop. It is five specialists with different
-// jobs, different tools, and — importantly — different amounts of judgment.
-// Two of them do not call an LLM at all, and that is a design position rather
-// than an omission: recon derives a dependency graph from traces (arithmetic,
-// not opinion) and chaos executes a whitelisted action (a list, not a choice).
-// Putting a model in either place would add cost, latency and a way to be
-// wrong, and buy nothing. The LLM is used exactly where the work is judgment:
-// deciding what to break, deciding whether the monitoring did its job, and
-// deciding what alert would have caught it.
+// Two call no LLM. Recon derives a dependency graph from traces, which is
+// arithmetic, and chaos executes a whitelisted action, which is a lookup. A
+// model in either place would add cost, latency and a way to be wrong. The LLM
+// is used where the work is judgment: what to break, whether the monitoring did
+// its job, and what alert would have caught it.
 //
-// This file is the single source of truth for that roster. The agent stamps
-// event rows with these ids; the web renders them. Neither invents its own.
+// Single source of truth for the roster. The agent stamps event rows with these
+// ids and the web renders them. Neither defines its own.
 import { z } from "zod";
 import type { AuditRunStageT } from "./audit-run";
 import type { ExperimentEventType } from "./experiment";
@@ -31,7 +27,7 @@ export interface AgentSpec {
   name: string;
   /** One line: what this agent is for. */
   role: string;
-  /** Does it call an LLM? Claimed accurately — see the note above. */
+  /** Does it call an LLM? Claimed accurately, see the note above. */
   reasons: boolean;
   /** Pipeline stages this agent owns, in order. */
   stages: AuditRunStageT[];
@@ -43,7 +39,7 @@ export const AGENTS: Record<AgentIdT, AgentSpec> = {
   recon: {
     id: "recon",
     name: "Recon Agent",
-    role: "Learns the architecture from live traces — no diagram required",
+    role: "Learns the architecture from live traces, no diagram required",
     reasons: false,
     stages: ["recon"],
     tools: ["SigNoz traces (Query Builder)", "runner /capabilities"],
@@ -59,7 +55,7 @@ export const AGENTS: Record<AgentIdT, AgentSpec> = {
   chaos: {
     id: "chaos",
     name: "Chaos Agent",
-    role: "Injects the fault — whitelisted actions, demo containers only, always reverted",
+    role: "Injects the fault: whitelisted actions, demo containers only, always reverted",
     reasons: false,
     stages: ["execute"],
     tools: ["Docker", "flagd feature flags"],
@@ -71,7 +67,7 @@ export const AGENTS: Record<AgentIdT, AgentSpec> = {
     reasons: true,
     // Two stages, deliberately: `observe` gathers facts with no model in the
     // loop, and `audit` is where judgment happens. Same agent, one half of it
-    // deterministic — measurement should not be negotiable.
+    // deterministic, measurement should not be negotiable.
     stages: ["observe", "audit"],
     tools: [
       "SigNoz traces / logs / metrics",
@@ -83,14 +79,14 @@ export const AGENTS: Record<AgentIdT, AgentSpec> = {
   remediation: {
     id: "remediation",
     name: "Remediation Agent",
-    role: "Writes the alert that was missing — into SigNoz, after a human approves it",
+    role: "Writes the alert that was missing into SigNoz, after a human approves it",
     reasons: true,
     stages: ["remediate"],
     tools: ["Claude", "SigNoz alerts (write)", "SigNoz dashboards (write)"],
   },
 };
 
-/** Roster order — the order they run in. */
+/** Roster order, the order they run in. */
 export const AGENT_ORDER: AgentIdT[] = [
   "recon",
   "planner",
@@ -105,7 +101,7 @@ export function isAgentId(value: unknown): value is AgentIdT {
 
 /**
  * Which agent owns a pipeline stage. `score` and `report` return null on
- * purpose — they are deterministic post-processing, not an agent, and dressing
+ * purpose, they are deterministic post-processing, not an agent, and dressing
  * them up as one would be the exact overclaim this file exists to avoid.
  */
 export function agentForStage(stage: string | null | undefined): AgentSpec | null {
@@ -119,8 +115,8 @@ export function agentForStage(stage: string | null | undefined): AgentSpec | nul
 /**
  * Which agent a row in `ai_spend` belongs to. That column stores the pipeline
  * filename ("02-plan", "05-audit") rather than the bare stage, plus
- * "playbook-generate" for the Planner's other job — drafting a playbook from a
- * plain-English request — so normalise before looking up.
+ * "playbook-generate" for the Planner's other job, drafting a playbook from a
+ * plain-English request, so normalise before looking up.
  */
 export function agentForSpendStage(stage: string): AgentSpec | null {
   if (stage === "playbook-generate") return AGENTS.planner;
@@ -135,7 +131,7 @@ const EVENT_AGENT: Record<ExperimentEventType, AgentIdT | null> = {
   alert_missed: "auditor",
   audit: "auditor",
   remediation_proposed: "remediation",
-  approval: null, // a human — the whole point of the gate
+  approval: null, // a human, the whole point of the gate
   remediation_applied: "remediation",
   completed: null,
 };

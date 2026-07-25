@@ -12,7 +12,7 @@ metadata:
 
 spec:
   # Everything below is scoped to these services unless a step overrides it.
-  # Infra (flagd, load-generator, telemetry-docs) is always excluded — killing
+  # Infra (flagd, load-generator, telemetry-docs) is always excluded, killing
   # flagd would disable our own fault injection.
   targets:
     services:

@@ -48,7 +48,7 @@ function useServices(orgId: string | undefined) {
   });
 }
 
-// A service nothing calls is an entry point — the outermost surface an attack
+// A service nothing calls is an entry point, the outermost surface an attack
 // (or a real user) hits first.
 function isEntryPoint(name: string, edges: EdgeRow[]): boolean {
   return !edges.some((e) => e.to_service === name);
@@ -65,7 +65,7 @@ export function ServicesPage() {
   const { data, isLoading, error } = useServices(orgId);
 
   // Scores are written by the agent at the end of a run, long after this page
-  // was rendered, and nothing here was listening — so a drill would finish,
+  // was rendered, and nothing here was listening, so a drill would finish,
   // the report would show new numbers, and the catalog would keep showing the
   // old ones until a manual reload. Recon rewrites the topology on the same
   // schedule, so watch inserts too.
@@ -107,7 +107,7 @@ export function ServicesPage() {
   return (
     <Page
       title="Services"
-      subtitle="Topology discovered from live traces. Scores appear once experiments have actually run against a service — an untested service is unknown, not healthy."
+      subtitle="Topology discovered from live traces. Scores appear once experiments have run against a service. An untested service is unknown, not healthy."
     >
       {isLoading && <Note>Loading services…</Note>}
       {error && <Note tone="error">Failed to load: {(error as Error).message}</Note>}
@@ -155,7 +155,7 @@ export function ServicesPage() {
                     )}
                   </div>
                   <div className="truncate text-sm text-faint">
-                    {deps.length ? deps.join(", ") : "—"}
+                    {deps.length ? deps.join(", ") : "-"}
                   </div>
                   <div className="w-36 text-right">
                     <ScoreBar value={s.resilience_score} />

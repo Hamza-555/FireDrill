@@ -24,7 +24,7 @@ if (!experimentId) {
     .order("created_at", { ascending: false })
     .limit(1);
   if (error) throw error;
-  if (!data?.length) throw new Error("no planned experiments — run plan first");
+  if (!data?.length) throw new Error("no planned experiments, run plan first");
   experimentId = data[0].id;
   console.log(`Using most recent planned experiment: ${experimentId} (${data[0].action_type})`);
 }
