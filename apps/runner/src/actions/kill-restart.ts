@@ -1,23 +1,35 @@
 // Chaos action: kill-restart.
 //
-// SIGKILL the target container, then start it back up. The demo runs with
-// `restart: unless-stopped`, so Docker would revive it on its own; we start it
-// explicitly too so recovery is deterministic and doesn't depend on the policy.
-// Observable impact: in-flight requests fail and the service is briefly absent
-// from traces — a clean "did anything alert?" test.
+// Take the container down hard for the experiment window, then bring it back.
+// Observable impact: in-flight requests fail, the service disappears from
+// traces, and its CALLERS start erroring — which is where the alert that
+// should catch an outage belongs.
+//
+// Uses stop({t:0}) rather than kill(). Both terminate immediately, but the
+// demo runs with `restart: unless-stopped`, and an unexpected exit (SIGKILL)
+// trips that policy — Docker revived the container in about two seconds.
+// Measured live against payment at ~5 req/min, that outage was so short it
+// caught zero requests: target and callers both showed 0 errors, and the drill
+// reported "no impact" for a service that had genuinely been killed. An
+// explicit stop is recorded as operator-initiated, which the restart policy
+// honours, so the service stays down for the whole window and the outage is
+// actually observable.
 import { resolveDemoContainer } from "../lib/docker";
 import type { ActionResult } from "./types";
 
 export async function killRestart(target: string): Promise<ActionResult> {
   const container = await resolveDemoContainer(target);
 
-  // 409/304 come back if it's already stopped/restarting — not fatal here.
-  await container.handle.kill({ signal: "SIGKILL" }).catch(() => {});
-  await container.handle.start().catch(() => {});
+  // t:0 — no graceful period. 304/409 mean it is already stopped; not fatal.
+  await container.handle.stop({ t: 0 }).catch(() => {});
 
-  // No revert: recovery is the restart itself, nothing to undo.
   return {
     target: container.name,
-    detail: `SIGKILL ${container.name}, then restarted`,
+    detail: `stopped ${container.name} (no auto-restart) for the window`,
+    // Recovery is the restart. The runner schedules this at duration_s, and
+    // also runs it on shutdown, so the container cannot be left down.
+    revert: async () => {
+      await container.handle.start().catch(() => {});
+    },
   };
 }

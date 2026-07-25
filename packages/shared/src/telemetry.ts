@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ActionType } from "./experiment";
 
 // DB row: ai_spend — rolled up from gen_ai.* spans per agent LLM call.
 // org_id is carried explicitly so spend is RLS-scoped even when the call isn't
@@ -31,9 +32,14 @@ export const GENAI_ATTR = {
 } as const;
 
 // Runner API contract (agent -> runner), authed via shared secret header.
+//
+// action_type reuses ActionType rather than restating the list. It was a
+// duplicated inline enum, and it had already drifted: adding an action to
+// ActionType left the wire contract silently rejecting it, so the runner
+// refused a fault the planner was allowed to choose.
 export const RunnerRequest = z.object({
   experiment_id: z.string().uuid(),
-  action_type: z.enum(["latency", "errors", "kill-restart", "cpu-stress"]),
+  action_type: ActionType,
   params: z.record(z.unknown()),
 });
 export type RunnerRequest = z.infer<typeof RunnerRequest>;

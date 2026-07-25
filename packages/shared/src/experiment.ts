@@ -1,11 +1,29 @@
 import { z } from "zod";
 
 // ── Chaos actions (runner whitelist — keep in sync with apps/runner) ──
+//
+// Two families, and the difference decides what can be tested:
+//
+//   APP-LEVEL (latency, errors) run through the demo's own flagd flags, so they
+//   only work on services the app wrote a failure flag for. High fidelity where
+//   available, unavailable everywhere else.
+//
+//   CONTAINER-LEVEL (the rest) act on Docker itself, so they work on ANY
+//   container in the target project and keep working when the app changes.
+//   These are what make the whole service catalog testable rather than the six
+//   services that happen to be flagged.
+//
+// Never hardcode which services support what — ask the runner. It reports live
+// capability (running containers + flags actually present in the flag file);
+// see resolveTargets() in library.ts.
 export const ActionType = z.enum([
   "latency",
   "errors",
   "kill-restart",
   "cpu-stress",
+  "pause",
+  "memory-pressure",
+  "network-partition",
 ]);
 export type ActionType = z.infer<typeof ActionType>;
 
@@ -20,6 +38,10 @@ export const ActionParams = z.object({
   error_status_code: z.number().int().min(400).max(599).optional(),
   // cpu-stress
   cpu_load_pct: z.number().int().min(10).max(100).optional(),
+  // memory-pressure: squeeze to this % of the container's current limit.
+  // 25 leaves a quarter of it — enough to force GC pressure, and low enough to
+  // risk a real OOM kill, which is the point.
+  memory_limit_pct: z.number().int().min(5).max(90).optional(),
 });
 export type ActionParams = z.infer<typeof ActionParams>;
 
@@ -102,6 +124,26 @@ export const PlanOutput = z.object({
 });
 export type PlanOutput = z.infer<typeof PlanOutput>;
 
+// Impact on a service that CALLS the target (from topology_edges).
+//
+// Some faults are invisible on the service they hit. Kill a container and it
+// simply stops emitting: the target shows requests falling to zero and zero
+// errors, which reads as "no impact". The failure surfaces one hop up, where
+// callers get connection errors. Recording callers is what makes those faults
+// auditable at all — and it is where the alert that should catch them belongs.
+export const CallerImpact = z.object({
+  service: z.string(),
+  request_count_before: z.number().int().default(0),
+  request_count_during: z.number().int().default(0),
+  error_count_before: z.number().int().default(0),
+  error_count_during: z.number().int().default(0),
+  error_rate_before: z.number().default(0),
+  error_rate_during: z.number().default(0),
+  p99_latency_ms_before: z.number().default(0),
+  p99_latency_ms_during: z.number().default(0),
+});
+export type CallerImpact = z.infer<typeof CallerImpact>;
+
 // ── Facts recorded by 04-observe (no LLM judgment — facts only) ───
 export const ObservationFacts = z.object({
   experiment_id: z.string().uuid(),
@@ -120,6 +162,9 @@ export const ObservationFacts = z.object({
     request_count_during: z.number().int().default(0),
     error_count_before: z.number().int().default(0),
     error_count_during: z.number().int().default(0),
+    // Upstream services that call the target, from the recon topology. Empty
+    // when the target has no known callers (an entry point).
+    callers: z.array(CallerImpact).default([]),
   }),
   detection: z.object({
     alert_fired: z.boolean(),
