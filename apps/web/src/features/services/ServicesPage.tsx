@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Page } from "@/app/page";
 import { useOrg } from "@/lib/org";
 import { supabase } from "@/lib/supabase";
@@ -59,7 +60,35 @@ function dependencies(name: string, edges: EdgeRow[]): string[] {
 
 export function ServicesPage() {
   const { currentOrg } = useOrg();
-  const { data, isLoading, error } = useServices(currentOrg?.id);
+  const orgId = currentOrg?.id;
+  const qc = useQueryClient();
+  const { data, isLoading, error } = useServices(orgId);
+
+  // Scores are written by the agent at the end of a run, long after this page
+  // was rendered, and nothing here was listening — so a drill would finish,
+  // the report would show new numbers, and the catalog would keep showing the
+  // old ones until a manual reload. Recon rewrites the topology on the same
+  // schedule, so watch inserts too.
+  useEffect(() => {
+    if (!orgId) return;
+    const invalidate = () => qc.invalidateQueries({ queryKey: ["services", orgId] });
+    const channel = supabase
+      .channel(`services:${orgId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "services",
+          filter: `org_id=eq.${orgId}`,
+        },
+        invalidate,
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [orgId, qc]);
 
   const services = data?.services ?? [];
   const edges = data?.edges ?? [];

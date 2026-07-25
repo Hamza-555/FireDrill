@@ -308,9 +308,15 @@ function renderMarkdown(d: RenderInput): string {
     ));
     p();
     p(
-      `_Scored from the findings below: 100 − severity weight per gap ` +
-        `(critical 40, high 25, medium 12, low 5). "—" means no experiment on ` +
-        `that service reached measurement._`,
+      `_Scored from the findings below${d.scoped ? " — the faults **this run** exercised" : ""}: ` +
+        `100 − severity weight per gap (critical 40, high 25, medium 12, low 5). ` +
+        `"—" means no experiment on that service reached measurement.${
+          d.scoped
+            ? " The service catalog shows each service's standing score across " +
+              "every fault type tested, so it can differ where a service has " +
+              "been exercised by drills beyond this one."
+            : ""
+        }_`,
     );
   } else {
     p(`_No services were exercised${d.scoped ? " by this run" : " yet — run recon"}._`);

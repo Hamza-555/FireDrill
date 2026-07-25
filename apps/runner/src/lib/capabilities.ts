@@ -10,10 +10,8 @@
 // So capability is DERIVED, never declared: containers come from Docker, flag
 // support comes from the flag file. Change the demo however you like and the
 // planner's options change with it, with no catalog to update.
-import { getDocker } from "./docker";
+import { inspectTargetProject, serviceNameOf } from "./docker";
 import { flagCapabilities } from "../actions/flagd";
-
-const PROJECT = process.env.RUNNER_COMPOSE_PROJECT ?? "demo";
 
 // Containers the runner refuses to disrupt, because breaking them breaks the
 // experiment harness itself rather than the system under test:
@@ -42,20 +40,11 @@ export interface Capabilities {
 }
 
 export async function getCapabilities(): Promise<Capabilities> {
-  const docker = getDocker();
-  const list = await docker.listContainers({
-    all: false, // running only — a stopped container cannot take a fault
-    filters: { label: [`com.docker.compose.project=${PROJECT}`] },
-  });
-
-  const names = list
-    .map(
-      (c) =>
-        c.Labels?.["com.docker.compose.service"] ??
-        (c.Names?.[0] ?? "").replace(/^\//, ""),
-    )
-    .filter(Boolean)
-    .sort();
+  // The target project is resolved in docker.ts — the same resolution the
+  // injection-time allowlist uses, so what we advertise as breakable and what
+  // the runner will actually agree to touch cannot disagree.
+  const { project, containers } = await inspectTargetProject();
+  const names = containers.map(serviceNameOf).filter(Boolean).sort();
 
   const flags = flagCapabilities();
 
@@ -69,7 +58,7 @@ export async function getCapabilities(): Promise<Capabilities> {
       latency: flags.latency.filter((s) => names.includes(s)),
     },
     flagsPresent: flags.flagsPresent,
-    project: PROJECT,
+    project,
   };
 }
 
