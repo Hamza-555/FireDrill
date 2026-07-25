@@ -48,14 +48,20 @@ function useFindings(orgId: string | undefined) {
 
       const { data, error } = await supabase
         .from("findings")
-        .select("id, kind, severity, title, explanation_md, evidence, created_at, experiment_id")
+        .select("id, kind, severity, title, explanation_md, evidence, created_at, experiment_id, service_name")
         .in("experiment_id", ids)
         .order("created_at", { ascending: false });
       if (error) throw error;
       return (data ?? [])
         .map((f) => ({
           ...(f as any),
-          service_name: svcByExp.get((f as any).experiment_id) ?? "-",
+          // The service the finding is ABOUT, which is not always the one
+          // attacked. Falls back to the target for rows written before the
+          // column existed, matching how scoring resolves it.
+          service_name:
+            (f as any).service_name ??
+            svcByExp.get((f as any).experiment_id) ??
+            "-",
         }))
         .sort((a, b) => (SEV_ORDER[a.severity] ?? 9) - (SEV_ORDER[b.severity] ?? 9));
     },

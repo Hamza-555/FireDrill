@@ -14,6 +14,7 @@
 // seconds to make spans queryable.
 import {
   queryTraceStats,
+  type TraceStats,
   queryErrorLogCount,
   listActiveAlerts,
   listAlertRules,
@@ -265,6 +266,9 @@ export async function runObserve(
       error_rate_during: pick(during, serviceName)?.errorRate ?? 0,
       p99_latency_ms_before: pick(before, serviceName)?.p99LatencyMs ?? 0,
       p99_latency_ms_during: pick(during, serviceName)?.p99LatencyMs ?? 0,
+      p99_suspect:
+        (pick(before, serviceName)?.p99Suspect ?? false) ||
+        (pick(during, serviceName)?.p99Suspect ?? false),
       error_log_count_during: errorLogCount,
       callers: callerImpact(callerNames, before, during),
       request_count_before: pick(before, serviceName)?.requestCount ?? 0,
@@ -332,8 +336,8 @@ export async function runObserve(
 // no traffic in either window are dropped, they add prompt noise, not signal.
 function callerImpact(
   names: string[],
-  before: Array<{ service: string }>,
-  during: Array<{ service: string }>,
+  before: TraceStats[],
+  during: TraceStats[],
 ) {
   return names
     .map((service) => {
@@ -349,6 +353,7 @@ function callerImpact(
         error_rate_during: d?.errorRate ?? 0,
         p99_latency_ms_before: b?.p99LatencyMs ?? 0,
         p99_latency_ms_during: d?.p99LatencyMs ?? 0,
+        p99_suspect: (b?.p99Suspect ?? false) || (d?.p99Suspect ?? false),
       };
     })
     .filter((c) => c.request_count_before > 0 || c.request_count_during > 0)
@@ -356,16 +361,10 @@ function callerImpact(
     .slice(0, MAX_CALLERS);
 }
 
-function pick(stats: Array<{ service: string }>, name: string) {
-  return stats.find((s) => s.service === name) as
-    | {
-        service: string;
-        requestCount: number;
-        errorCount: number;
-        errorRate: number;
-        p99LatencyMs: number;
-      }
-    | undefined;
+// Typed off TraceStats rather than a hand-copied shape: the inline duplicate
+// silently went stale the moment the query gained a field.
+function pick(stats: TraceStats[], name: string): TraceStats | undefined {
+  return stats.find((s) => s.service === name);
 }
 
 // The earliest watchdog failure at or after the injection, if any. Executions

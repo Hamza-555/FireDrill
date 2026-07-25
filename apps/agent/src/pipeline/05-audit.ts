@@ -89,12 +89,34 @@ export async function runAudit(experimentId: string): Promise<AuditResult> {
 
   await persistSpend(exp.org_id, "05-audit", usage, experimentId, exp.audit_run_id);
 
+  // Only a service the org actually has may be attributed. An invented name
+  // would score against nothing and quietly drop the finding out of every
+  // scorecard, which is worse than attributing it to the target.
+  const { data: known } = await supabase
+    .from("services")
+    .select("signoz_service_name")
+    .eq("org_id", exp.org_id);
+  const knownNames = new Set(
+    (known ?? []).map((s) => s.signoz_service_name as string),
+  );
+
   const findingIds: string[] = [];
   for (const f of audit.findings) {
+    const attributed =
+      f.service_name && knownNames.has(f.service_name)
+        ? f.service_name
+        : (exp.service?.signoz_service_name ?? null);
+    if (f.service_name && !knownNames.has(f.service_name)) {
+      console.warn(
+        `audit: finding named unknown service "${f.service_name}", attributing to the target instead`,
+      );
+    }
+
     const { data: inserted, error: insErr } = await supabase
       .from("findings")
       .insert({
         experiment_id: experimentId,
+        service_name: attributed,
         kind: f.kind,
         severity: f.severity,
         title: f.title,
@@ -162,6 +184,20 @@ or carry over figures from other experiments. If a number you would like to
 quote is not in the facts, it was not measured, say that it was not measured
 rather than supplying a plausible value. A finding built on an invented number
 is worse than no finding, because someone will act on it.
+
+A number marked UNRELIABLE in the facts is the one exception in the other
+direction. It was measured, and it is still wrong: chaos leaves spans that
+never close, and their duration comes back as nonsense. Never quote it, never
+build a finding on it, and never describe it as absurd, extreme or corrupt. If
+the latency signal for a service is marked unreliable, you have no latency
+measurement for that service, so say nothing about its latency at all.
+
+Set "service_name" to the service each finding is ABOUT, which is not always
+the service that was attacked. If the evidence sits on a caller, name the
+caller: a gap in that caller's alerting is that caller's gap, and scoring it
+against the attacked service would blame the wrong team. Use the attacked
+service when the finding is about it, and only ever use a service name that
+appears in the facts.
 
 Two kinds of finding:
 - "resilience_gap": the system handled the fault badly (errors spiked, latency
@@ -279,7 +315,7 @@ Measured impact
   requests:    ${num(i.request_count_before)} -> ${num(i.request_count_during)}
   error spans: ${num(i.error_count_before)} -> ${num(i.error_count_during)}
   error rate:  ${pct(i.error_rate_before)} -> ${pct(i.error_rate_during)}
-  p99 latency: ${num(i.p99_latency_ms_before)}ms -> ${num(i.p99_latency_ms_during)}ms
+  p99 latency: ${num(i.p99_latency_ms_before)}ms -> ${num(i.p99_latency_ms_during)}ms${suspectNote(i.p99_suspect)}
   error logs (ERROR/FATAL severity) during: ${i.error_log_count_during ?? 0}
 ${callerLines(i.callers, template?.signal_lands_on === "pipeline")}${telemetryLines(i)}
 Detection
@@ -304,10 +340,20 @@ function callerLines(callers: unknown, pipelineFault = false): string {
       (c: any) =>
         `  ${c.service}: requests ${c.request_count_before}->${c.request_count_during}, ` +
         `error spans ${c.error_count_before}->${c.error_count_during}, ` +
-        `p99 ${num(c.p99_latency_ms_before)}ms->${num(c.p99_latency_ms_during)}ms`,
+        `p99 ${num(c.p99_latency_ms_before)}ms->${num(c.p99_latency_ms_during)}ms${suspectNote(c.p99_suspect)}`,
     )
     .join("\n");
   return `\nCallers of this service (upstream impact):\n${body}\n`;
+}
+
+// Killing or freezing a container mid-request leaves spans that never close
+// cleanly, and their duration comes back as nonsense. Marked rather than
+// hidden: the auditor is told to cite only measured numbers, so it needs to be
+// told which measured numbers are not real.
+function suspectNote(suspect: unknown): string {
+  return suspect === true
+    ? "   <-- UNRELIABLE: broken span duration, not a real latency. Ignore it."
+    : "";
 }
 
 // System-wide volume, so the model can tell one service going quiet apart from

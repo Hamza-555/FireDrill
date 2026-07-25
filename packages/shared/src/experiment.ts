@@ -135,6 +135,7 @@ export const CallerImpact = z.object({
   error_rate_during: z.number().default(0),
   p99_latency_ms_before: z.number().default(0),
   p99_latency_ms_during: z.number().default(0),
+  p99_suspect: z.boolean().default(false),
 });
 export type CallerImpact = z.infer<typeof CallerImpact>;
 
@@ -148,6 +149,9 @@ export const ObservationFacts = z.object({
     error_rate_during: z.number(),
     p99_latency_ms_before: z.number(),
     p99_latency_ms_during: z.number(),
+    // The p99 above is a broken span, not a slow one, so no conclusion may be
+    // drawn from it. See MAX_PLAUSIBLE_P99_MS in packages/signoz.
+    p99_suspect: z.boolean().default(false),
     error_log_count_during: z.number().int(),
     // Raw counts behind the rates. "0.0% -> 0.0%" is ambiguous (no errors? no
     // traffic?); "31 requests, 3 error spans" is a fact the audit can reason

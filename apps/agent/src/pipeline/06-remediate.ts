@@ -25,6 +25,8 @@ import { createWatchdog, listWatchdogNames, n8nConfigured } from "@firedrill/n8n
 import type { LLMUsage } from "@firedrill/otel";
 import { db, logEvent, persistSpend } from "../lib/db";
 import { structuredLLM } from "../lib/anthropic";
+import { scoreServices } from "../score";
+import { generateReport } from "../report";
 
 interface FindingRow {
   id: string;
@@ -256,7 +258,7 @@ interface RemediationRow {
   approved_by: string | null;
   finding: {
     experiment_id: string;
-    experiment: { org_id: string } | null;
+    experiment: { org_id: string; audit_run_id: string | null } | null;
   } | null;
 }
 
@@ -268,7 +270,7 @@ export async function applyRemediation(
   const { data: rem, error } = await supabase
     .from("remediations")
     .select(
-      "id, action_type, payload, approval_state, approved_by, finding:findings(experiment_id, experiment:experiments(org_id))",
+      "id, action_type, payload, approval_state, approved_by, finding:findings(experiment_id, experiment:experiments(org_id, audit_run_id))",
     )
     .eq("id", remediationId)
     .single<RemediationRow>();
@@ -389,6 +391,26 @@ export async function applyRemediation(
         "remediation",
       );
     }
+
+    // Rewrite the run's report, in place and on the same slug.
+    //
+    // The report was generated before this approval existed, so it says no
+    // fixes were applied. That is the one claim the product is built to make,
+    // and it was wrong on every shared link. Non-fatal: a failed refresh must
+    // not turn a successful write to SigNoz into a failed remediation.
+    const orgId = rem.finding?.experiment?.org_id;
+    const auditRunId = rem.finding?.experiment?.audit_run_id;
+    if (orgId && auditRunId) {
+      try {
+        await scoreServices(orgId);
+        await generateReport(orgId, { auditRunId });
+      } catch (refreshErr) {
+        const m =
+          refreshErr instanceof Error ? refreshErr.message : String(refreshErr);
+        console.error(`apply: report refresh failed (non-fatal): ${m}`);
+      }
+    }
+
     return { ok: true, result };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

@@ -44,6 +44,7 @@ interface ExperimentRow {
 interface FindingRow {
   id: string;
   experiment_id: string;
+  service_name: string | null;
   kind: string;
   severity: string;
   title: string;
@@ -105,7 +106,7 @@ export async function generateReport(
   // Findings + the remediations that address them + detection events, all
   // scoped to this org's experiments.
   const findings = expIds.length
-    ? (((await s.from("findings").select("id, experiment_id, kind, severity, title, explanation_md").in("experiment_id", expIds)).data ?? []) as unknown as FindingRow[])
+    ? (((await s.from("findings").select("id, experiment_id, service_name, kind, severity, title, explanation_md").in("experiment_id", expIds)).data ?? []) as unknown as FindingRow[])
     : [];
   const findingIds = findings.map((f) => f.id);
   const remediations = findingIds.length
@@ -145,6 +146,31 @@ export async function generateReport(
     },
   });
 
+  // A run-scoped report is REWRITTEN in place, keeping its slug.
+  //
+  // The report is generated at the end of the pipeline, which is before any
+  // human has approved anything, so "Fixes applied in SigNoz: 0" was not a
+  // measurement, it was a certainty. Every shared link permanently claimed
+  // nothing had been fixed, while the whole point of the product is that
+  // something was. applyRemediation calls back here once a fix lands.
+  //
+  // The slug must survive that, because it has already been shared by then.
+  if (auditRunId) {
+    const { data: existing } = await s
+      .from("reports")
+      .select("id, share_slug")
+      .eq("audit_run_id", auditRunId)
+      .maybeSingle<{ id: string; share_slug: string }>();
+    if (existing) {
+      const { error: updErr } = await s
+        .from("reports")
+        .update({ content_md, generated_at: new Date().toISOString() })
+        .eq("id", existing.id);
+      if (updErr) throw new Error(`report: update failed: ${updErr.message}`);
+      return { id: existing.id, slug: existing.share_slug, content_md };
+    }
+  }
+
   const slug = randomBytes(6).toString("hex");
   const { data: inserted, error: insErr } = await s
     .from("reports")
@@ -165,32 +191,48 @@ function buildScorecards(
   findings: FindingRow[],
   detectByExp: Map<string, boolean>,
 ): ScorecardRow[] {
-  const names = new Map<string, string>(); // service_id -> display name
+  // Keyed by service NAME rather than id, because a finding may be about a
+  // caller that this run never attacked and so has no experiment to look an id
+  // up from. Mirrors scoreServices, so the run-scoped scorecard and the service
+  // catalog agree on who owns a gap.
+  const targetNames = new Map<string, string>(); // service_id -> display name
   const expsByService = new Map<string, string[]>();
   for (const e of experiments) {
     if (!e.service_id) continue;
-    names.set(e.service_id, e.service?.name ?? "-");
+    targetNames.set(e.service_id, e.service?.name ?? "-");
     const list = expsByService.get(e.service_id);
     if (list) list.push(e.id);
     else expsByService.set(e.service_id, [e.id]);
   }
 
-  const findingsByExp = new Map<string, FindingRow[]>();
+  const testedByName = new Map<string, boolean>();
+  for (const [serviceId, ids] of expsByService) {
+    const name = targetNames.get(serviceId) ?? "-";
+    testedByName.set(name, ids.some((id) => detectByExp.has(id)));
+  }
+
+  const expToName = new Map<string, string>();
+  for (const e of experiments) {
+    if (e.service_id) expToName.set(e.id, targetNames.get(e.service_id) ?? "-");
+  }
+
+  const byName = new Map<string, FindingRow[]>();
   for (const f of findings) {
-    const list = findingsByExp.get(f.experiment_id);
+    const name = f.service_name ?? expToName.get(f.experiment_id);
+    if (!name) continue;
+    // A caller named by a finding was measured by this run even though it was
+    // never the target, so it belongs in the table.
+    if (!testedByName.has(name)) testedByName.set(name, true);
+    const list = byName.get(name);
     if (list) list.push(f);
-    else findingsByExp.set(f.experiment_id, [f]);
+    else byName.set(name, [f]);
   }
 
   const rows: ScorecardRow[] = [];
-  for (const [serviceId, ids] of expsByService) {
-    // "Tested" means observe actually measured at least one of its experiments;
-    // a service whose only experiment failed to run isn't scored at 100.
-    const tested = ids.some((id) => detectByExp.has(id));
-    const svcFindings = ids.flatMap((id) => findingsByExp.get(id) ?? []);
-    const b = scoreFromFindings(svcFindings);
+  for (const [name, tested] of testedByName) {
+    const b = scoreFromFindings(byName.get(name) ?? []);
     rows.push({
-      name: names.get(serviceId) ?? "-",
+      name,
       tested,
       resilience_score: b.resilience_score,
       observability_score: b.observability_score,

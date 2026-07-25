@@ -99,7 +99,28 @@ export interface TraceStats {
   errorCount: number;
   errorRate: number;
   p99LatencyMs: number;
+  /**
+   * The p99 is not a believable latency and nothing should be concluded from
+   * it. See MAX_PLAUSIBLE_P99_MS. The raw value is still carried, because
+   * quietly substituting a nicer number would be worse than the bug.
+   */
+  p99Suspect: boolean;
 }
+
+/**
+ * Above this, a p99 is a broken span rather than a slow one.
+ *
+ * Chaos produces spans that never close cleanly: kill or freeze a container
+ * mid-request and the span's end timestamp can be garbage. Measured on a real
+ * drill, recommendation reported a p99 of 8485502273881ms, which is 269 years,
+ * and the auditor faithfully wrote a high-severity finding about it, because
+ * the prompt tells it to cite only measured numbers. It cited one. The number
+ * was junk.
+ *
+ * One hour is deliberately generous: the slowest real p99 this project has
+ * measured is 138686ms, from checkout during a cart failure.
+ */
+export const MAX_PLAUSIBLE_P99_MS = 3_600_000;
 
 const TRACE_AGGS = ["request_count", "error_count", "p99_duration_nano"];
 
@@ -128,13 +149,16 @@ export async function queryTraceStats(
   return parseScalar(res, TRACE_AGGS).map((row) => {
     const requestCount = num(row.request_count);
     const errorCount = num(row.error_count);
+    // SigNoz stores span duration in nanoseconds.
+    const p99LatencyMs = num(row.p99_duration_nano) / 1_000_000;
     return {
       service: String(row.serviceName ?? "unknown"),
       requestCount,
       errorCount,
       errorRate: requestCount > 0 ? errorCount / requestCount : 0,
-      // SigNoz stores span duration in nanoseconds.
-      p99LatencyMs: num(row.p99_duration_nano) / 1_000_000,
+      p99LatencyMs,
+      p99Suspect:
+        !Number.isFinite(p99LatencyMs) || p99LatencyMs > MAX_PLAUSIBLE_P99_MS,
     };
   });
 }
