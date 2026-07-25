@@ -17,6 +17,7 @@ import {
 import { listAlertRules, listActiveAlerts, signozBaseUrl } from "@firedrill/signoz";
 import { n8nBaseUrl, n8nConfigured, n8nFetch } from "@firedrill/n8n";
 import { db } from "./db";
+import { refreshCapabilities } from "./capabilities";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -191,8 +192,24 @@ export async function refreshAllOrgs(): Promise<void> {
     return;
   }
   for (const org of data ?? []) {
-    await refreshMonitoringState(org.id as string).catch((err) =>
-      console.error(`monitoring: refresh failed for ${org.id}:`, err),
+    const orgId = org.id as string;
+    await refreshMonitoringState(orgId).catch((err) =>
+      console.error(`monitoring: refresh failed for ${orgId}:`, err),
+    );
+    // The capability snapshot rides the same tick.
+    //
+    // It used to be written only by the plan stage, so between drills it was
+    // frozen at whatever the runner reported during the last one. Crash a
+    // machine mid-experiment and the snapshot keeps a container that is now
+    // stopped, or loses one that has since come back, and the service picker
+    // quietly disagrees with reality until someone runs another drill.
+    //
+    // Seen exactly that: a power cut during a collector outage left the
+    // snapshot holding 16 containers with no otel-collector, while the runner
+    // was reporting 17. The Monitoring page was right and the picker was wrong,
+    // because only one of the two was on a timer.
+    await refreshCapabilities(orgId).catch((err) =>
+      console.error(`monitoring: capability refresh failed for ${orgId}:`, err),
     );
   }
 }
