@@ -266,6 +266,13 @@ watches ingestion volume itself and fires when volume DROPS.`
 Be terse: produce AT MOST 2 findings, keep each title under ~8 words and each
 explanation to 1-2 sentences. Prefer a few sharp findings over many weak ones.
 
+Returning ZERO findings is a valid and often correct answer. A gap means
+something went wrong or went unseen. If the fault was handled and the right
+alert fired in time, that is the system working, and there is nothing to
+report. Never write a finding whose own text says the system behaved
+correctly: every finding costs the service points, so describing a success as
+a low-severity gap penalises it for working. Say nothing instead.
+
 Write plainly. Use ordinary punctuation only: commas, colons, semicolons and
 full stops. Never use em dashes or en dashes. State what was measured rather
 than selling the conclusion.`;
