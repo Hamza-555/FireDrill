@@ -24,7 +24,7 @@ import {
 } from "@firedrill/shared";
 import type { RemediationAction as RemediationActionT } from "@firedrill/shared";
 import { createAlertRule, createDashboard, listAlertRules } from "@firedrill/signoz";
-import { createWatchdog } from "@firedrill/n8n";
+import { createWatchdog, listWatchdogNames, n8nConfigured } from "@firedrill/n8n";
 import type { LLMUsage } from "@firedrill/otel";
 import { db, logEvent, persistSpend } from "../lib/db";
 import { structuredLLM } from "../lib/anthropic";
@@ -122,6 +122,13 @@ export async function runRemediate(
   const existingRules = await listAlertRules().catch(() => []);
   const existingNames = new Set(existingRules.map((r) => r.name));
 
+  // Same idea for the second write target. Non-fatal if n8n is unreachable or
+  // unconfigured: worst case we propose a watchdog that turns out to exist,
+  // and createWatchdog is idempotent by name anyway.
+  const existingWatchdogNames = new Set(
+    n8nConfigured() ? await listWatchdogNames().catch(() => []) : [],
+  );
+
   const durationS = Number(exp.params?.duration_s) || null;
 
   const { value: remediations, usage } = await structuredLLM({
@@ -159,24 +166,49 @@ export async function runRemediate(
       );
       continue;
     }
+    // Detection already worked — this fault IS covered, so another detector
+    // adds noise, not coverage. The prompt says so too, but prompts are
+    // guidance and convergence has to be mechanical: a run where
+    // HighErrorRate-ad fired in 255s still proposed a second alert on
+    // frontend, and a blackout run detected by its own watchdog in 90s still
+    // proposed a second watchdog. Both are the endless-accumulation loop.
+    //
+    // Applies to every detector-creating action, not just alerts — scoping it
+    // to create_alert is exactly how the watchdog slipped through.
+    if (
+      alertFired &&
+      (r.action_type === "create_alert" || r.action_type === "create_watchdog")
+    ) {
+      const label =
+        (r.payload as { alert_name?: string; watchdog_name?: string })
+          .alert_name ??
+        (r.payload as { watchdog_name?: string }).watchdog_name ??
+        r.action_type;
+      console.warn(
+        `remediate: "${label}" dropped — detection already worked for this fault`,
+      );
+      continue;
+    }
+
+    // A watchdog that already exists is a no-op fix: approving it would create
+    // a second workflow doing the identical check, or (idempotent by name)
+    // silently return the first. Either way the operator is being asked to
+    // approve nothing.
+    if (r.action_type === "create_watchdog" && existingWatchdogNames.size) {
+      const name = (r.payload as { watchdog_name?: string }).watchdog_name;
+      if (name && existingWatchdogNames.has(name)) {
+        console.warn(
+          `remediate: watchdog "${name}" already exists in n8n — proposal dropped`,
+        );
+        continue;
+      }
+    }
+
     // Backstop for the prompt's "don't re-propose what exists" rule: a
     // create_alert whose name is already a rule in SigNoz is a no-op fix —
     // approving it would just idempotently return the existing rule. Drop it
     // so a re-run after remediation stops proposing last run's fix again.
     if (r.action_type === "create_alert") {
-      // Detection already worked — this fault IS covered, so a new rule adds
-      // noise, not coverage. The prompt says so too, but the "alert on the
-      // caller" rule outranked it in practice: a run where HighErrorRate-ad
-      // fired in 255s still proposed a second alert on frontend, which is
-      // exactly the endless-accumulation loop the dedupe below exists to stop.
-      // Prompts are guidance; convergence has to be mechanical.
-      if (alertFired) {
-        console.warn(
-          `remediate: "${(r.payload as { alert_name?: string }).alert_name}" dropped — ` +
-            `detection already worked for this fault`,
-        );
-        continue;
-      }
       const name = (r.payload as { alert_name?: string }).alert_name;
       if (name && existingNames.has(name)) {
         console.warn(
@@ -520,6 +552,11 @@ function summarizePayload(payload: unknown): string {
       return `dashboard "${p.dashboard_title}" for ${p.service_name}`;
     case "config_suggestion":
       return p.title ?? "config suggestion";
+    case "create_watchdog":
+      return (
+        `watchdog "${p.watchdog_name}" in n8n: every ${p.every_minutes}m, ` +
+        `alert unless ≥${p.min_spans} span(s) arrived in the last ${p.lookback_minutes}m`
+      );
     default:
       return "remediation";
   }

@@ -4,6 +4,7 @@ export {
   deleteWatchdog,
   watchdogFirings,
   watchdogStatus,
+  listWatchdogNames,
   workflowUrl,
   signozUrlForN8n,
   DEFAULT_WATCHDOG,

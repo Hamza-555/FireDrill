@@ -27,12 +27,7 @@ import {
   type ActionType,
   type ObservationFacts as ObservationFactsT,
 } from "@firedrill/shared";
-import {
-  DEFAULT_WATCHDOG,
-  n8nConfigured,
-  watchdogFirings,
-  watchdogStatus,
-} from "@firedrill/n8n";
+import { DEFAULT_WATCHDOG, n8nConfigured, watchdogFirings } from "@firedrill/n8n";
 import { db, logEvent } from "../lib/db";
 
 interface ExperimentRow {
@@ -243,7 +238,7 @@ export async function runObserve(
   // would be unrelated noise claiming the detection, the same way a flapping
   // neighbour alert used to.
   if (pipelineFault && n8nConfigured()) {
-    const fired = await firstWatchdogFiring(startedMs).catch((err) => {
+    const fired = await firstWatchdogFiring(exp.org_id, startedMs).catch((err) => {
       console.warn(`observe: could not read watchdog executions: ${err}`);
       return null;
     });
@@ -384,14 +379,44 @@ function pick(stats: Array<{ service: string }>, name: string) {
 // Executions that predate the fault are ignored for the same reason
 // pre-existing firing alerts are: a watchdog that was already unhappy tells us
 // nothing about the fault we just injected.
+//
+// Which workflows to look at comes from the DATABASE, not from a name we hope
+// matches. The Remediation Agent names each watchdog itself — the first real
+// one came out as "telemetry-ingestion-heartbeat", not the library default —
+// so looking it up by the default name found nothing and the run would have
+// missed a detection it had itself created one drill earlier. Every applied
+// create_watchdog records its n8n workflow id in `result`; that is the
+// authoritative list.
 async function firstWatchdogFiring(
+  orgId: string,
   sinceMs: number,
 ): Promise<{ name: string; startedAt: number } | null> {
-  const wd = await watchdogStatus();
-  if (!wd || !wd.active) return null; // absent, or switched off — not detection
-  const firings = await watchdogFirings(wd.id, sinceMs);
-  if (!firings.length) return null;
-  return { name: DEFAULT_WATCHDOG.name, startedAt: firings[0].startedAt };
+  const { data, error } = await db()
+    .from("remediations")
+    .select("payload, result, finding:findings(experiment:experiments(org_id))")
+    .eq("action_type", "create_watchdog")
+    .eq("approval_state", "applied");
+  if (error) throw new Error(error.message);
+
+  const mine = (data ?? []).filter(
+    (r) => (r as any).finding?.experiment?.org_id === orgId,
+  );
+
+  let earliest: { name: string; startedAt: number } | null = null;
+  for (const r of mine) {
+    const workflowId = (r as any).result?.n8n_workflow_id;
+    if (!workflowId) continue;
+    const name =
+      (r as any).payload?.watchdog_name ?? DEFAULT_WATCHDOG.name;
+    const firings = await watchdogFirings(String(workflowId), sinceMs).catch(
+      () => [],
+    );
+    if (!firings.length) continue;
+    if (!earliest || firings[0].startedAt < earliest.startedAt) {
+      earliest = { name: String(name), startedAt: firings[0].startedAt };
+    }
+  }
+  return earliest;
 }
 
 // Total spans across every reporting service in the window.

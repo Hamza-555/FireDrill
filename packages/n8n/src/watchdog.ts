@@ -316,6 +316,21 @@ export async function watchdogFirings(
     .sort((a, b) => a.startedAt - b.startedAt);
 }
 
+/**
+ * Names of every workflow currently in n8n.
+ *
+ * Used by 06-remediate to avoid proposing a watchdog that already exists. It
+ * lists ALL workflows rather than only FireDrill's, deliberately: if the team
+ * already runs their own heartbeat under some name, proposing a duplicate of
+ * it is just as useless as duplicating one of ours.
+ */
+export async function listWatchdogNames(): Promise<string[]> {
+  const res = await n8nFetch<{ data?: WorkflowSummary[] }>(
+    "/api/v1/workflows?limit=250",
+  );
+  return (res?.data ?? []).map((w) => w.name ?? "").filter(Boolean);
+}
+
 /** Is this watchdog present and switched on? */
 export async function watchdogStatus(
   name: string = DEFAULT_WATCHDOG.name,
